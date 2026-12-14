@@ -224,6 +224,8 @@ export function writeWindowsLauncher(
   const errLog = path.join(options.logDirectory, 'discord-coding-status.error.log');
   const content = [
     '@echo off',
+    // cmd reads a UTF-8 script in the active code page unless we set it first.
+    'chcp 65001 >nul',
     // Log rotation: the redirect below holds both files open for the
     // daemon's lifetime (Windows cannot rename them then), so rotate here,
     // before they are opened. Over LOG_ROTATE_MAX_BYTES -> <name>.1 (one old
@@ -249,10 +251,12 @@ export function writeWindowsHiddenLauncher(
 ): string {
   const vbsPath = windowsLauncherPaths(options.installDirectory, options.appId).hiddenPath;
   const escaped = launcherPath.replace(/"/g, '""');
-  fs.writeFileSync(vbsPath, [
+  const script = [
     'Set shell = CreateObject("WScript.Shell")',
-    `shell.Run "${escaped}", 0, False`
-  ].join('\r\n') + '\r\n');
+    `shell.Run """${escaped}""", 0, False`
+  ].join('\r\n') + '\r\n';
+  // Windows Script Host recognizes Unicode via a UTF-16LE byte-order mark.
+  fs.writeFileSync(vbsPath, '\uFEFF' + script, 'utf16le');
   return vbsPath;
 }
 

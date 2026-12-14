@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const { copyRuntimePath } = require('../dist/adapters/startup/runtime-copy');
 const windows = { skip: process.platform !== 'win32', timeout: 25000 };
 const source = path.resolve(__dirname, '../dist/adapters/system');
 let root, helper, watch, processes, exe;
@@ -26,10 +27,7 @@ before(() => {
   root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'dcs تجربة '));
   const app = path.join(root, 'app');
   const system = path.join(app, 'dist/adapters/system');
-  fs.mkdirSync(system, { recursive: true });
-  for (const file of ['windows-helper.js', 'foreground-watch.js', 'processes.js', 'windows-helper.cs', 'foreground-sampler.cs']) {
-    fs.copyFileSync(path.join(source, file), path.join(system, file));
-  }
+  copyRuntimePath(source, system);
   delete process.env.DISCORD_CODING_STATUS_WINDOWS_HELPER;
   process.env.DISCORD_CODING_STATUS_HELPER_CACHE_DIR = path.join(root, 'cache');
   helper = require(path.join(system, 'windows-helper.js'));
@@ -149,8 +147,27 @@ test('opt-out retains PowerShell and rejects stale cached binaries', windows, as
   assert.equal(helper.windowsHelperPath(), exe);
   // A corrupt copy in a separate staged install must never be launched.
   const staged = path.join(root, 'second');
-  fs.cpSync(path.join(root, 'app'), path.join(staged, 'app'), { recursive: true });
+  copyRuntimePath(path.join(root, 'app'), path.join(staged, 'app'));
   fs.mkdirSync(path.join(staged, 'cache'));
   fs.writeFileSync(path.join(staged, 'cache', path.basename(exe)), 'bad file');
   assert.equal(require(path.join(staged, 'app/dist/adapters/system/windows-helper.js')).windowsHelperPath(), null);
+});
+
+
+test('the installed Windows launcher runs from a path with spaces and Arabic characters', windows, async () => {
+  const { writeWindowsLauncher, writeWindowsHiddenLauncher } = require('../dist/adapters/startup/service');
+  const installDirectory = path.join(root, 'مجلد التثبيت');
+  const logDirectory = path.join(root, 'سجل');
+  const script = path.join(root, 'تجربة.js');
+  fs.writeFileSync(script, "process.stdout.write('ready:' + process.argv[2]);\n");
+  const cmd = writeWindowsLauncher(script, { installDirectory, logDirectory });
+  const vbs = writeWindowsHiddenLauncher(cmd, { installDirectory, appId: 'fixture' });
+  const child = spawn('cscript.exe', ['//nologo', '//B', vbs], { windowsHide: true });
+  assert.deepEqual(await once(child, 'close'), [0, null]);
+  const output = path.join(logDirectory, 'discord-coding-status.log');
+  for (let i = 0; i < 100; i++) {
+    if (fs.existsSync(output) && fs.readFileSync(output, 'utf8') === 'ready:daemon') return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.fail('The Unicode launcher did not run the fixture');
 });

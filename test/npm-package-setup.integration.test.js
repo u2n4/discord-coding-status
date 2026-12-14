@@ -22,7 +22,7 @@ test('setup from a packed npm install creates a self-contained runtime', {
   timeout: 120000
 }, (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'discord-coding-status-pack-'));
-  const home = path.join(directory, 'home');
+  const home = path.join(directory, 'home تجربة');
   const consumer = path.join(directory, 'consumer');
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(consumer, { recursive: true });
@@ -112,7 +112,15 @@ test('setup from a packed npm install creates a self-contained runtime', {
     const plan = JSON.parse(cli('setup', '--dry-run', ...flags));
     assert.equal(plan.startup, windows ? task : launcher);
     assert.equal(fs.existsSync(launcher), false);
+    // A hoisted npm install already has the dependencies. Setup should
+    // work without another registry request or copying unrelated packages.
+    const unrelated = path.join(consumer, 'node_modules', 'unrelated');
+    fs.mkdirSync(unrelated);
+    fs.writeFileSync(path.join(unrelated, 'private.txt'), 'must stay in consumer');
+    env.npm_config_offline = 'true';
     cli('setup', '--no-start', ...flags);
+    delete env.npm_config_offline;
+    assert.equal(fs.existsSync(path.join(runtimeRoot, 'node_modules', 'unrelated')), false);
     assert.ok(fs.existsSync(path.join(runtimeRoot, 'node_modules', 'picocolors', 'package.json')));
     assert.ok(fs.existsSync(path.join(runtimeRoot, 'node_modules', 'discord-rpc', 'package.json')));
     assert.equal(execFileSync(process.execPath, [runtimeCli, '--version'], opts).trim(), EXPECTED_VERSION);

@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { renderStatusSummary, sessionToActivityItem } from './commands/status/summary';
+import { copyInstalledDependencies, copyRuntimePath, runtimeDependencies } from './adapters/startup/runtime-copy';
 import { installWindowsHelper } from './adapters/system/windows-helper';
 import { detectSetupTools } from './adapters/system/installed-tools';
 import { runMetaCommand } from './commands/meta/command';
@@ -254,36 +255,13 @@ function replaceDirectorySafe(sourceTemp: string, destination: string): void {
       return;
     } catch (error) {
       if (attempt === 5) {
-        fs.cpSync(sourceTemp, destination, { recursive: true, force: true });
+        copyRuntimePath(sourceTemp, destination);
         fs.rmSync(sourceTemp, { recursive: true, force: true });
         return;
       }
       sleepSync(100 * attempt);
     }
   }
-}
-
-function copyPathIfExists(source: string, target: string): void {
-  if (!fs.existsSync(source)) {
-    return;
-  }
-
-  fs.cpSync(source, target, {
-    recursive: true,
-    force: true,
-    filter: (entry: string) => {
-      const basename = path.basename(entry);
-      return !['.git', '.DS_Store', 'coverage', 'states.json', 'states.json.lock'].includes(basename);
-    }
-  });
-}
-
-function readRuntimeDependencyNames(packageRoot: string): string[] {
-  const packageFile = path.join(packageRoot, 'package.json');
-  const manifest = JSON.parse(fs.readFileSync(packageFile, 'utf8')) as {
-    dependencies?: Record<string, string>;
-  };
-  return Object.keys(manifest.dependencies || {}).sort();
 }
 
 function missingRuntimeDependencies(runtimeRoot: string, dependencies: string[]): string[] {
@@ -320,27 +298,19 @@ function copyRuntimeToInstallDir(): string {
     throw new Error('Missing dist build. Run `npm run build` before setup when working from source.');
   }
 
-  daemonStopAttempted = true;
-  stopRunningDaemonForUpdate();
-
   const installDir = getInstallDirectory();
   const tempDir = `${installDir}.tmp-${process.pid}`;
   fs.rmSync(tempDir, { recursive: true, force: true });
   fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
 
   try {
-    copyPathIfExists(path.join(packageRoot, 'dist'), path.join(tempDir, 'dist'));
-    copyPathIfExists(path.join(packageRoot, 'node_modules'), path.join(tempDir, 'node_modules'));
-    copyPathIfExists(path.join(packageRoot, 'package.json'), path.join(tempDir, 'package.json'));
-    copyPathIfExists(path.join(packageRoot, 'README.md'), path.join(tempDir, 'README.md'));
-    copyPathIfExists(path.join(packageRoot, 'LICENSE'), path.join(tempDir, 'LICENSE'));
+    copyRuntimePath(path.join(packageRoot, 'dist'), path.join(tempDir, 'dist'));
+    copyRuntimePath(path.join(packageRoot, 'package.json'), path.join(tempDir, 'package.json'));
+    copyRuntimePath(path.join(packageRoot, 'README.md'), path.join(tempDir, 'README.md'));
+    copyRuntimePath(path.join(packageRoot, 'LICENSE'), path.join(tempDir, 'LICENSE'));
 
-    const runtimeDependencies = readRuntimeDependencyNames(tempDir);
-    let missingDependencies = missingRuntimeDependencies(tempDir, runtimeDependencies);
-    if (missingDependencies.length > 0) {
-      installRuntimeDependencies(tempDir);
-      missingDependencies = missingRuntimeDependencies(tempDir, runtimeDependencies);
-    }
+    if (!copyInstalledDependencies(packageRoot, tempDir)) installRuntimeDependencies(tempDir);
+    const missingDependencies = missingRuntimeDependencies(tempDir, runtimeDependencies(tempDir));
     if (missingDependencies.length > 0) {
       throw new Error(`Missing runtime dependencies: ${missingDependencies.join(', ')}`);
     }
@@ -348,6 +318,9 @@ function copyRuntimeToInstallDir(): string {
     if (process.platform === 'win32' && !installWindowsHelper(tempDir)) {
       console.log(warning('Using PowerShell for Windows process and foreground detection.'));
     }
+    // Leave the existing daemon running until its replacement is ready.
+    daemonStopAttempted = true;
+    stopRunningDaemonForUpdate();
     preserveWindowsLaunchers(installDir, tempDir, APP_ID);
     replaceDirectorySafe(tempDir, installDir);
     return getRuntimeScriptPath(installDir);
