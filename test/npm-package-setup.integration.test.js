@@ -125,6 +125,20 @@ test('setup from a packed npm install creates a self-contained runtime', {
     assert.ok(fs.existsSync(path.join(runtimeRoot, 'node_modules', 'discord-rpc', 'package.json')));
     assert.equal(execFileSync(process.execPath, [runtimeCli, '--version'], opts).trim(), EXPECTED_VERSION);
     assert.equal(fs.existsSync(lock), false);
+    // Check the installed copy with a fresh user's settings, independent of the developer's config.
+    const readButtons = () => {
+      const clean = { ...env };
+      for (const key of ['BUTTON_LABEL', 'BUTTON_URL', 'HIDE_BUTTON']) delete clean['DISCORD_CODING_STATUS_' + key];
+      return JSON.parse(execFileSync(process.execPath, ['-e', `
+        const { buildPresence } = require(process.argv[1]);
+        console.log(JSON.stringify(['t3', 'codex', 'pi'].map(family =>
+          buildPresence({ key: family, family, details: '', state: '' }).buttons || [])));
+      `, path.join(runtimeRoot, 'dist', 'presence.js')], { ...opts, env: clean }));
+    };
+    const defaults = [{ label: 'Get it on GitHub', url: 'https://github.com/u2n4/discord-coding-status' }];
+    assert.deepEqual(readButtons(), [defaults, defaults, defaults]);
+    const configJson = JSON.parse(fs.readFileSync(plan.configFile, 'utf8'));
+    fs.writeFileSync(plan.configFile, JSON.stringify({ ...configJson, hideButton: true }));
     const actual = windows ? path.join(runtimeRoot, 'run-daemon.cmd') : launcher;
     assert.ok(fs.readFileSync(actual, 'utf8').includes(runtimeCli));
     assert.match(fs.readFileSync(settings, 'utf8'), /--managed-by=discord-coding-status/);
@@ -141,6 +155,7 @@ test('setup from a packed npm install creates a self-contained runtime', {
     // A cold npx download has its own budget. Keep local CLI actions bounded to 45s.
     npm('npx', ['-y', '--ignore-scripts', '--no-prefer-offline', '--prefer-online', source, 'setup', ...flags],
       { ...opts, timeout: 150000 });
+    assert.deepEqual(readButtons(), [[], [], []], 'hideButton survives an update');
     const status = JSON.parse(cli('status', '--json'));
     if (process.platform === 'darwin') {
       assert.match(fs.readFileSync(env.MAC_CALLS, 'utf8'), /bootout\nenable\nbootstrap\nbootstrap/);

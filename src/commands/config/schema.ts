@@ -28,6 +28,7 @@ export const JSON_CONFIG_ALIASES: Record<string, string> = {
   codexImageKey: 'DISCORD_CODING_STATUS_CODEX_IMAGE_KEY',
   largeImageKey: 'DISCORD_LARGE_IMAGE_KEY',
   smallImageKey: 'DISCORD_SMALL_IMAGE_KEY',
+  hideButton: 'DISCORD_CODING_STATUS_HIDE_BUTTON',
   buttonLabel: 'DISCORD_CODING_STATUS_BUTTON_LABEL',
   buttonUrl: 'DISCORD_CODING_STATUS_BUTTON_URL',
   planText: 'DISCORD_CODING_STATUS_PLAN_TEXT',
@@ -55,6 +56,7 @@ export const BOOLEAN_CONFIG_KEYS = new Set([
   'DISCORD_CODING_STATUS_SHOW_QUOTA',
   'DISCORD_CODING_STATUS_SHOW_CONTEXT',
   'DISCORD_CODING_STATUS_SHOW_PACKAGE',
+  'DISCORD_CODING_STATUS_HIDE_BUTTON',
   'DISCORD_CODING_STATUS_SKIP_TOOL_HOOKS'
 ]);
 
@@ -77,6 +79,12 @@ export function createConfigEditorFields(
       label: `${application.label} Discord application ID`,
       defaultValue: application.clientId
     })),
+    {
+      key: 'DISCORD_CODING_STATUS_HIDE_BUTTON',
+      label: 'Hide the activity link button (defaults to Get it on GitHub)',
+      defaultValue: 'false',
+      choices: ['false', 'true']
+    },
     {
       key: 'DISCORD_CODING_STATUS_BUTTON_LABEL',
       label: 'Link button label (shown to others, max 32)',

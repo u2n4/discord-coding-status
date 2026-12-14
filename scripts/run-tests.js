@@ -35,7 +35,8 @@ const result = spawnSync(
       DISCORD_CODING_STATUS_OPENCODE_STATE: path.join(labelCacheDir, 'opencode-model.json'),
       DISCORD_CODING_STATUS_CURSOR_STATE_DB: path.join(labelCacheDir, 'cursor-state.vscdb'),
       DISCORD_CODING_STATUS_SKIP_TOOL_HOOKS: 'false',
-      // A link button in the real config.json must not reach other tests' payloads.
+      // Exercise the public default independently of any personal button settings.
+      DISCORD_CODING_STATUS_HIDE_BUTTON: 'false',
       DISCORD_CODING_STATUS_BUTTON_LABEL: '',
       DISCORD_CODING_STATUS_BUTTON_URL: '',
       XDG_DATA_HOME: path.join(labelCacheDir, 'xdg-data'),

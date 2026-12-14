@@ -15,7 +15,7 @@ N agents · <other models>          <- T3 Code only, Discord state, and only whe
                                       (omits the focused main thread shown on top; merges
                                       identical model IDs across providers; falls back to
                                       `N agents` when no other agent model is proven)
-[button]                           <- optional single link button from config
+[button]                           <- Get it on GitHub by default, hideButton turns it off. Override with
                                       `buttonLabel` + `buttonUrl` (https, label <= 32);
                                       Discord shows it to others only
 ```

@@ -87,6 +87,8 @@ In Discord, open **User Settings → Activity Privacy** and turn on sharing your
 
 ## Install
 
+By default, people viewing your Discord activity see **Get it on GitHub** linking to [this project](https://github.com/u2n4/discord-coding-status). Discord hides the button on your own activity. Set `"hideButton": true` in your [configuration](#configuration) to turn it off.
+
 Run one command to install or update to the latest version on [npm](https://www.npmjs.com/package/@u2n4/discord-coding-status). If you just installed Node.js, reopen your terminal first.
 
 **Windows · PowerShell or Command Prompt**
@@ -194,7 +196,8 @@ from). Built-in applications are included for every tool. To use your own, creat
 | --- | --- | --- |
 | `codexClientId`, `claudeClientId`, `antigravityClientId`, `cursorClientId`, `grokClientId`, `museClientId`, `opencodeClientId`, `piClientId`, `t3ClientId` | built in | The Discord application shown for that tool. |
 | `t3ImageKey` | T3's public 512px icon URL | Replaces the large image. Leave it unset to use the built-in URL. |
-| `buttonLabel`, `buttonUrl` | none | One link button under the activity, e.g. `"GitHub"` and `"https://github.com/<you>"`. Both are needed; the label is cut to 32 characters and only `https` URLs are sent. Discord shows it to other people, not on your own profile. |
+| `hideButton` | `false` | Set to `true` to hide the button, including a custom one. |
+| `buttonLabel`, `buttonUrl` | Get it on GitHub | Override the default button with a custom pair, e.g. `"GitHub"` and `"https://github.com/<you>"`. Both are needed; the label is cut to 32 characters and only `https` URLs are sent. Discord shows it to other people, not on your own profile. |
 | `stateFile` | `~/discord-coding-status/states.json` | Where hook sessions are stored. |
 
 Or run `npx @u2n4/discord-coding-status config`: it asks for each value, showing the built-in one. Enter keeps a
