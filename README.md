@@ -85,21 +85,26 @@ In Discord, open **User Settings → Activity Privacy** and turn on sharing your
 
 ## Install
 
-Use the [2.1.1 release](https://github.com/u2n4/discord-coding-status/releases/tag/v2.1.1) directly. If you just installed Node.js, reopen the terminal first.
+Copy the whole block for your system. It installs the [latest stable release](https://github.com/u2n4/discord-coding-status/releases/latest) from GitHub. If you just installed Node.js, reopen your terminal first.
 
-**Windows** (PowerShell or Command Prompt):
+**Windows · PowerShell**
 
 ```powershell
-npx.cmd -y https://github.com/u2n4/discord-coding-status/releases/download/v2.1.1/discord-coding-status.tgz setup
+$base = 'https://github.com/u2n4/discord-coding-status/releases'
+$tag = (curl.exe -fsSI -o NUL -w '%{redirect_url}' "$base/latest") -replace '.*/'
+if ($tag -cnotmatch '^v\d+\.\d+\.\d+$') { throw 'Could not find a stable release' }
+npx.cmd -y "$base/download/$tag/discord-coding-status.tgz" setup
 ```
 
-**macOS** (Terminal):
+**macOS · Terminal**
 
 ```sh
-npx -y https://github.com/u2n4/discord-coding-status/releases/download/v2.1.1/discord-coding-status.tgz setup
+base=https://github.com/u2n4/discord-coding-status/releases
+url=$(curl -fsSI -o /dev/null -w '%{redirect_url}' "$base/latest") &&
+npx -y "$base/download/${url##*/}/discord-coding-status.tgz" setup
 ```
 
-This downloads the package from GitHub. You can replace the final `setup` with `--version` to check for `2.1.1`, or with `status` to check your installation.
+To check the latest version without installing it, replace the final `setup` with `--version`. The commands look up the release tag first so `npx` uses a different download URL for each version.
 
 During setup, the installer performs four steps.
 
@@ -214,7 +219,7 @@ computer. Nothing is sent anywhere else.
 
 ## Update
 
-Run the [install command](#install) again to update to 2.1.1.
+Run the same [install commands](#install) again. They fetch the latest stable release each time. The background app never checks for updates.
 
 Your config and sessions are kept. If Codex says its hooks changed, trust them again with `/hooks`.
 
@@ -264,8 +269,9 @@ npm run test:stress
 (it does not read Claude Desktop's model button, so that app can show without a model there while
 Discord shows it).
 
-Releases: bump `version` in `package.json`, merge, then push a tag `v<version>`. The publish workflow
-tests the tag and publishes it to npm through npm trusted publishing (no token).
+For a stable release, bump the package version and push the matching `vMAJOR.MINOR.PATCH` tag.
+GitHub Actions tests the tagged code, packages it as `discord-coding-status.tgz`, and attaches it
+to the GitHub release. The npm publishing workflow runs independently.
 
 Tests use a fake local Discord connection, so they run anywhere. CI runs Node.js 20 and 22 on Linux,
 and Node.js 22 on macOS and Windows.

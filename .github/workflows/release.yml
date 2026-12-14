@@ -1,0 +1,53 @@
+name: GitHub release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+
+concurrency: github-stable-release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check stable tag
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF_NAME" == "v$version" ]]
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Package the tested build
+        run: |
+          archive="$(npm pack --ignore-scripts --silent)"
+          mv "$archive" discord-coding-status.tgz
+          tar -tzf discord-coding-status.tgz | grep -Fx 'package/dist/cli.js'
+
+      - name: Attach the installer before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$current" == "$GITHUB_REF_NAME" ]]; then
+            gh release view "$current" --json assets --jq '.assets[].name' | grep -Fx discord-coding-status.tgz
+            exit 0
+          fi
+          if [[ "$(printf '%s\n' "$current" "$GITHUB_REF_NAME" | sort -V | tail -1)" != "$GITHUB_REF_NAME" ]]; then
+            echo "Skipping older tag $GITHUB_REF_NAME because $current is already available."
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" discord-coding-status.tgz \
+            --verify-tag --latest --title "Discord Coding Status $GITHUB_REF_NAME" \
+            --notes "Follow the [install and update instructions](https://github.com/$GITHUB_REPOSITORY#install)."
