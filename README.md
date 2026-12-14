@@ -85,6 +85,25 @@ In Discord, open **User Settings → Activity Privacy** and turn on sharing your
 
 ## Install
 
+Run one command to install or update to the latest version on [npm](https://www.npmjs.com/package/@u2n4/discord-coding-status). If you just installed Node.js, reopen your terminal first.
+
+**Windows · PowerShell or Command Prompt**
+
+```powershell
+npx.cmd -y --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
+```
+
+**macOS · Terminal**
+
+```sh
+npx -y --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
+```
+
+To check the version without installing it, replace `setup` with `--version`. The flags make npm check for a newer version even if you normally prefer cached packages. They apply only to this command.
+
+<details>
+<summary>Install directly from GitHub if npm is behind</summary>
+
 Copy the whole block for your system. It installs the [latest stable release](https://github.com/u2n4/discord-coding-status/releases/latest) from GitHub. If you just installed Node.js, reopen your terminal first.
 
 **Windows · PowerShell**
@@ -105,6 +124,8 @@ npx -y "$base/download/${url##*/}/discord-coding-status.tgz" setup
 ```
 
 To check the latest version without installing it, replace the final `setup` with `--version`. The commands look up the release tag first so `npx` uses a different download URL for each version.
+
+</details>
 
 During setup, the installer performs four steps.
 
@@ -219,7 +240,7 @@ computer. Nothing is sent anywhere else.
 
 ## Update
 
-Run the same [install commands](#install) again. They fetch the latest stable release each time. The background app never checks for updates.
+Run the [install command](#install) again to get the latest version. The background app never checks for updates.
 
 Your config and sessions are kept. If Codex says its hooks changed, trust them again with `/hooks`.
 
