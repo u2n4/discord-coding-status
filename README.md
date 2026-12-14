@@ -85,35 +85,33 @@ In Discord, open **User Settings → Activity Privacy** and turn on sharing your
 
 ## Install
 
-Open a terminal and run one command. If you just installed Node.js, close and reopen the terminal first.
+Use the [2.1.1 release](https://github.com/u2n4/discord-coding-status/releases/tag/v2.1.1) directly. If you just installed Node.js, reopen the terminal first.
 
 **Windows** (PowerShell or Command Prompt):
 
 ```powershell
-npx.cmd -y @u2n4/discord-coding-status@latest setup
+npx.cmd -y https://github.com/u2n4/discord-coding-status/releases/download/v2.1.1/discord-coding-status.tgz setup
 ```
 
 **macOS** (Terminal):
 
 ```sh
-npx -y @u2n4/discord-coding-status@latest setup
+npx -y https://github.com/u2n4/discord-coding-status/releases/download/v2.1.1/discord-coding-status.tgz setup
 ```
 
-That one command downloads the program from npm and runs `setup`, which:
+This downloads the package from GitHub. You can replace the final `setup` with `--version` to check for `2.1.1`, or with `status` to check your installation.
 
-1. finds the AI tools you have installed;
-2. copies a self-contained copy of the program into your user app-data folder;
-3. registers it to start when you log in (a Scheduled Task on Windows, a LaunchAgent on macOS) and
-   starts it now;
-4. adds small lifecycle hooks to the tools that support them (Codex, Claude Code, Grok Code, Muse
-   Code, Antigravity), so model changes reach Discord at once.
+During setup, the installer performs four steps.
 
-Then:
+1. Detects the AI tools on your computer.
+2. Copies the runtime to your user app-data folder.
+3. Starts the app and registers it for login using a Windows Scheduled Task or a macOS LaunchAgent.
+4. Installs lifecycle hooks for supported tools so model changes reach Discord quickly.
 
-- **Codex:** open Codex, type `/hooks`, and trust the six Discord Coding Status hooks. Codex will not
-  run them until you do.
-- Restart any Codex, Claude Code, Grok Code or Muse Code session that was already open, so it loads
-  the new hooks.
+### After setup
+
+- In Codex, type `/hooks` and review the Discord Coding Status hooks. Codex runs them once you trust them.
+- Restart any open Codex, Claude Code, Grok Code or Muse Code session to load the hooks.
 
 T3 Code needs no agent hook. On Windows it reads thread selection locally and uses a
 250 ms fallback check while selected. The status display makes no model requests
@@ -121,9 +119,7 @@ and adds no text to prompts. Provider hooks still take local CPU time. To skip
 per-tool callbacks, set `"skipToolHooks": true` in `~/discord-coding-status/config.json`
 and rerun setup. Session and prompt events remain enabled.
 
-Hooks are optional. Every tool is also found from its running process; hooks just make updates
-instant. Skip or force one tool's hooks with `--no-<tool>-hooks` or `--<tool>-hooks`, for example
-`npx @u2n4/discord-coding-status setup --no-grok-hooks`.
+Hooks are optional. Process detection works independently. To skip or force hooks for one tool, append `--no-<tool>-hooks` or `--<tool>-hooks` to the [install command](#install). For example, `--no-grok-hooks` skips Grok.
 
 ## How it chooses what to show
 
@@ -176,8 +172,7 @@ from). Built-in applications are included for every tool. To use your own, creat
 Or run `npx @u2n4/discord-coding-status config`: it asks for each value, showing the built-in one. Enter keeps a
 value, `-` clears your override.
 
-After editing the file, run `npx @u2n4/discord-coding-status setup` again: it restarts the background program and
-keeps your settings.
+After editing the file, run the [install command](#install) again to restart the background program with your new settings.
 
 ## Troubleshooting
 
@@ -188,7 +183,7 @@ keeps your settings.
 | Nothing on Discord | Use the Discord Desktop app, not the browser, and turn on activity sharing in User Settings → Activity Privacy. |
 | The card shows the tool but no model | The model could not be proven yet. Send one prompt in that tool, or pick a model in its picker. |
 | Codex updates are late | Run `/hooks` in Codex and trust the Discord Coding Status hooks. |
-| A tool never appears | Without hooks, a tool counts only while it is busy or its window is in front; send it a prompt. If you installed the tool after this program, run `npx @u2n4/discord-coding-status setup` again to add its hooks. |
+| A tool never appears | Without hooks, a tool counts only while it is busy or its window is in front; send it a prompt. If you installed the tool after this program, run the [install command](#install) again to add its hooks. |
 | Anything else | Read the logs (below), then open an issue with the last lines. |
 
 Logs:
@@ -219,19 +214,7 @@ computer. Nothing is sent anywhere else.
 
 ## Update
 
-Run the install command again.
-
-**Windows:**
-
-```powershell
-npx.cmd -y @u2n4/discord-coding-status@latest setup
-```
-
-**macOS:**
-
-```sh
-npx -y @u2n4/discord-coding-status@latest setup
-```
+Run the [install command](#install) again to update to 2.1.1.
 
 Your config and sessions are kept. If Codex says its hooks changed, trust them again with `/hooks`.
 
