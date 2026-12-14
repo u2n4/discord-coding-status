@@ -92,16 +92,16 @@ Run one command to install or update to the latest version on [npm](https://www.
 **Windows · PowerShell or Command Prompt**
 
 ```powershell
-npx.cmd -y --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
+npx.cmd -y --ignore-scripts --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
 ```
 
 **macOS and Linux · Terminal**
 
 ```sh
-npx -y --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
+npx -y --ignore-scripts --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
 ```
 
-To check the version without installing it, replace `setup` with `--version`. The flags make npm check for a newer version even if you normally prefer cached packages. They apply only to this command.
+To check the version without installing it, replace `setup` with `--version`. The flags skip dependency install scripts and make npm check for a newer version even if you normally prefer cached packages. They apply only to this command.
 
 <details>
 <summary>Install directly from GitHub if npm is behind</summary>
@@ -114,7 +114,7 @@ Copy the whole block for your system. It installs the [latest stable release](ht
 $base = 'https://github.com/u2n4/discord-coding-status/releases'
 $tag = (curl.exe -fsSI -o NUL -w '%{redirect_url}' "$base/latest") -replace '.*/'
 if ($tag -cnotmatch '^v\d+\.\d+\.\d+$') { throw 'Could not find a stable release' }
-npx.cmd -y "$base/download/$tag/discord-coding-status.tgz" setup
+npx.cmd -y --ignore-scripts "$base/download/$tag/discord-coding-status.tgz" setup
 ```
 
 **macOS and Linux · Terminal**
@@ -122,7 +122,7 @@ npx.cmd -y "$base/download/$tag/discord-coding-status.tgz" setup
 ```sh
 base=https://github.com/u2n4/discord-coding-status/releases
 url=$(curl -fsSI -o /dev/null -w '%{redirect_url}' "$base/latest") &&
-npx -y "$base/download/${url##*/}/discord-coding-status.tgz" setup
+npx -y --ignore-scripts "$base/download/${url##*/}/discord-coding-status.tgz" setup
 ```
 
 To check the latest version without installing it, replace the final `setup` with `--version`. The commands look up the release tag first so `npx` uses a different download URL for each version.
@@ -252,7 +252,7 @@ Your config and sessions are kept. If Codex says its hooks changed, trust them a
 Run the [install command](#install) with `uninstall` in place of `setup` on any supported system.
 
 ```sh
-npx -y --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest uninstall
+npx -y --ignore-scripts --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest uninstall
 ```
 
 Windows PowerShell users can use `npx.cmd`. This removes managed hooks, stops the background program and removes start-at-login and the copied program.

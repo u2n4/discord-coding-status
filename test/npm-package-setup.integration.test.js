@@ -19,7 +19,7 @@ function npm(tool, args, options) {
 
 test('setup from a packed npm install creates a self-contained runtime', {
   skip: !['win32', 'darwin', 'linux'].includes(process.platform),
-  timeout: 120000
+  timeout: 240000
 }, (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'discord-coding-status-pack-'));
   const home = path.join(directory, 'home تجربة');
@@ -138,7 +138,9 @@ test('setup from a packed npm install creates a self-contained runtime', {
     // Keep the spec relative to the consumer. A file URL can encode the
     // Windows runner's short TEMP path (RUNNER~1) as a literal RUNNER%7E1.
     const source = 'file:../' + packed[0].filename;
-    npm('npx', ['-y', '--no-prefer-offline', '--prefer-online', source, 'setup', ...flags], opts);
+    // A cold npx download has its own budget. Keep local CLI actions bounded to 45s.
+    npm('npx', ['-y', '--ignore-scripts', '--no-prefer-offline', '--prefer-online', source, 'setup', ...flags],
+      { ...opts, timeout: 150000 });
     const status = JSON.parse(cli('status', '--json'));
     if (process.platform === 'darwin') {
       assert.match(fs.readFileSync(env.MAC_CALLS, 'utf8'), /bootout\nenable\nbootstrap\nbootstrap/);
