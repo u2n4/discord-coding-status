@@ -4,6 +4,24 @@
   Shows the AI coding tool you are using, and its model, in your Discord status.
 </p>
 
+## Install
+
+Open Discord Desktop and install [Node.js LTS](https://nodejs.org/). Run one command to install or update to the [latest release](https://www.npmjs.com/package/@u2n4/discord-coding-status).
+
+**Windows · PowerShell or Command Prompt**
+
+```powershell
+npx.cmd -y --ignore-scripts --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
+```
+
+**macOS and Linux · Terminal**
+
+```sh
+npx -y --ignore-scripts --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
+```
+
+By default, people viewing your Discord activity see **Get it on GitHub** linking to [this project](https://github.com/u2n4/discord-coding-status). Discord hides the button on your own activity. Set `"hideButton": true` in your [configuration](#configuration) to turn it off.
+
 <p align="center">
   <a href="https://github.com/u2n4/discord-coding-status/actions/workflows/ci.yml"><img src="https://github.com/u2n4/discord-coding-status/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=nodedotjs&logoColor=white" alt="Node.js 20 or newer"></a>
@@ -23,8 +41,7 @@ Playing Codex
 Model: GPT-6.1 Sol
 ```
 
-That is all Discord ever sees: the tool's name and one model line, written the way the tool itself
-writes it (with `(XHigh)`, `(Max)`, or `(Ultracode)` appended only when one of those three highest
+The activity shows the tool’s name and the model as the tool displays it (with `(XHigh)`, `(Max)`, or `(Ultracode)` appended only when one of those three highest
 effort levels is selected — lower levels stay hidden). No prompts, files, project names, branches,
 quotas or timers. T3 Code adds one extra line — `3 agents · <models>` — while 3 or more agents are working
 (falling back to `3 agents` if no model is proven). Fewer than 3, and the line stays off.
@@ -37,6 +54,7 @@ token, server or account to set up.
 - [Supported tools](#supported-tools)
 - [Requirements](#requirements)
 - [Install](#install)
+- [Setup details](#setup-details)
 - [How it chooses what to show](#how-it-chooses-what-to-show)
 - [Check that it works](#check-that-it-works)
 - [Configuration](#configuration)
@@ -85,23 +103,9 @@ On macOS and Linux the app uses hooks and process snapshots. Window-focus switch
 In Discord, open **User Settings → Activity Privacy** and turn on sharing your activity, or nobody
 (including you) will see the card.
 
-## Install
+## Setup details
 
-By default, people viewing your Discord activity see **Get it on GitHub** linking to [this project](https://github.com/u2n4/discord-coding-status). Discord hides the button on your own activity. Set `"hideButton": true` in your [configuration](#configuration) to turn it off.
-
-Run one command to install or update to the latest version on [npm](https://www.npmjs.com/package/@u2n4/discord-coding-status). If you just installed Node.js, reopen your terminal first.
-
-**Windows · PowerShell or Command Prompt**
-
-```powershell
-npx.cmd -y --ignore-scripts --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
-```
-
-**macOS and Linux · Terminal**
-
-```sh
-npx -y --ignore-scripts --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
-```
+Run the [install command](#install) for your system. If you just installed Node.js, reopen your terminal first.
 
 To check the version without installing it, replace `setup` with `--version`. The flags skip dependency install scripts and make npm check for a newer version even if you normally prefer cached packages. They apply only to this command.
 
@@ -265,7 +269,7 @@ keep their previous file as a `.bak` copy; Grok Code's hooks live in a file of t
 
 ## Privacy
 
-- Discord receives the tool's name and the model line, through Discord Desktop on your own computer.
+- Discord receives the tool's name, the model line and any enabled link button through Discord Desktop on your own computer.
   For T3 Code it can also receive `N agents` when 3 or more agents are working, and T3's public icon URL.
 - Prompts, replies, files, folder names, branches, accounts and quotas are never sent to Discord.
 - T3 Code's model and agent count are read locally from `~/.t3/userdata/statev2.sqlite` and the model
