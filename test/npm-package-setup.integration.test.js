@@ -126,7 +126,9 @@ test('setup from a packed npm install creates a self-contained runtime', {
       assert.match(fs.readFileSync(launcher, 'utf8'), /SuccessfulExit/);
     }
     // Reinstall using the public npx command with this release candidate as its source.
-    npm('npx', ['-y', '--no-prefer-offline', '--prefer-online', tarball, 'setup', ...flags], opts);
+    // npm 10 treats a bare absolute path on Unix as a shell command.
+    const source = require('node:url').pathToFileURL(tarball).href;
+    npm('npx', ['-y', '--no-prefer-offline', '--prefer-online', source, 'setup', ...flags], opts);
     const status = JSON.parse(cli('status', '--json'));
     if (process.platform === 'darwin') {
       assert.match(fs.readFileSync(env.MAC_CALLS, 'utf8'), /bootout\nenable\nbootstrap\nbootstrap/);

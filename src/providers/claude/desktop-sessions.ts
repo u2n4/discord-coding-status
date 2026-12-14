@@ -67,7 +67,8 @@ function sessionRoots(desktopPid: number, processes: ProcessInfo[]): string[] {
   if (running.length) {
     return running.map((dir) => path.join(dir, 'claude-code-sessions'));
   }
-  if (process.platform !== 'win32') {
+  // Explicit Windows data roots also support migrated profiles on Unix.
+  if (process.platform !== 'win32' && !(process.env.APPDATA && process.env.LOCALAPPDATA)) {
     const base = process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : linuxConfigHome();
     return [path.join(base, 'Claude', 'claude-code-sessions')];
   }

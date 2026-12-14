@@ -22,15 +22,19 @@ test('build ships both C# sources and no machine-specific executable', () => {
 
 before(() => {
   if (process.platform !== 'win32') return;
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'dcs تجربة '));
+  // GitHub's runner uses an 8.3 TEMP alias on a different drive from checkout.
+  root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'dcs تجربة '));
   const app = path.join(root, 'app');
   const system = path.join(app, 'dist/adapters/system');
-  fs.cpSync(source, system, { recursive: true });
+  fs.mkdirSync(system, { recursive: true });
+  for (const file of ['windows-helper.js', 'foreground-watch.js', 'processes.js', 'windows-helper.cs', 'foreground-sampler.cs']) {
+    fs.copyFileSync(path.join(source, file), path.join(system, file));
+  }
   delete process.env.DISCORD_CODING_STATUS_WINDOWS_HELPER;
   process.env.DISCORD_CODING_STATUS_HELPER_CACHE_DIR = path.join(root, 'cache');
-  helper = require(path.join(system, 'windows-helper'));
-  watch = require(path.join(system, 'foreground-watch'));
-  processes = require(path.join(system, 'processes'));
+  helper = require(path.join(system, 'windows-helper.js'));
+  watch = require(path.join(system, 'foreground-watch.js'));
+  processes = require(path.join(system, 'processes.js'));
   assert.equal(helper.windowsHelperPath(), null);
   assert.equal(helper.installWindowsHelper(app), true);
   exe = helper.windowsHelperPath();
@@ -148,5 +152,5 @@ test('opt-out retains PowerShell and rejects stale cached binaries', windows, as
   fs.cpSync(path.join(root, 'app'), path.join(staged, 'app'), { recursive: true });
   fs.mkdirSync(path.join(staged, 'cache'));
   fs.writeFileSync(path.join(staged, 'cache', path.basename(exe)), 'bad file');
-  assert.equal(require(path.join(staged, 'app/dist/adapters/system/windows-helper')).windowsHelperPath(), null);
+  assert.equal(require(path.join(staged, 'app/dist/adapters/system/windows-helper.js')).windowsHelperPath(), null);
 });
