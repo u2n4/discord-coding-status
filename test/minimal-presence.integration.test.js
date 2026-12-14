@@ -224,3 +224,27 @@ test('a second daemon instance exits instead of duplicating presence', async (t)
   assert.equal(second.child.exitCode, 0);
   assert.match(second.output().stdout, /already running/);
 });
+
+test('test cleanup stops daemon writers before deleting their environment', async (t) => {
+  const fs = require('node:fs');
+  const writers = new Map();
+  const removed = [];
+  const remove = fs.rmSync;
+  t.mock.method(fs, 'rmSync', (directory, options) => {
+    const child = writers.get(directory);
+    if (child) {
+      removed.push({ directory, stopped: child.exitCode !== null || child.signalCode !== null });
+    }
+    return remove(directory, options);
+  });
+  await t.test('two independent running daemons', async (fixture) => {
+    for (let i = 0; i < 2; i++) {
+      const { env, directory } = createTestEnvironment(fixture);
+      const daemon = startDaemon(fixture, env);
+      writers.set(directory, daemon.child);
+      await waitFor(() => daemon.output().stdout.includes('for hook updates'), 'fixture ready');
+    }
+  });
+  assert.equal(removed.length, 2);
+  assert.ok(removed.every(r => r.stopped && !fs.existsSync(r.directory)));
+});

@@ -27,6 +27,37 @@ function isTmpPath(value) {
   }
 }
 
+// Node runs after hooks in registration order. A daemon can still append to
+// the RPC log or release its lock until it exits, so close every writer before
+// removing any fixture directory, even when a test started multiple daemons.
+const resources = new WeakMap();
+
+function resourcesFor(t) {
+  if (!resources.has(t)) {
+    const owned = { directories: [], children: [] };
+    resources.set(t, owned);
+    t.after(async () => {
+      await Promise.all(owned.children.map(stopTestDaemon));
+      for (const directory of owned.directories) {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+  }
+  return resources.get(t);
+}
+
+function stopTestDaemon(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  return new Promise(resolve => {
+    const timer = setTimeout(() => child.kill('SIGKILL'), 3000);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.kill('SIGTERM');
+  });
+}
+
 function createTestEnvironment(t, overrides = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'discord-coding-status-'));
   const stateFile = path.join(directory, 'states.json');
@@ -109,7 +140,7 @@ function createTestEnvironment(t, overrides = {}) {
   env.DISCORD_CODING_STATUS_TASK_NAME = `DCS-Test-${process.pid}`;
   env.DISCORD_CODING_STATUS_SKIP_DAEMON_RESTART = '1';
 
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  resourcesFor(t).directories.push(directory);
   return { directory, env, rpcLogFile, stateFile };
 }
 
@@ -171,21 +202,7 @@ function startDaemon(t, env) {
     stderr += chunk;
   });
 
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGTERM');
-      await new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          child.kill('SIGKILL');
-          resolve();
-        }, 3000);
-        child.once('exit', () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-    }
-  });
+  resourcesFor(t).children.push(child);
 
   return {
     child,
