@@ -1,0 +1,76 @@
+{
+  "name": "@u2n4/discord-coding-status",
+  "version": "2.1.1",
+  "description": "Shows the AI coding tool you are using, and its model, in your Discord status (Claude, Codex, Antigravity, Cursor, Grok, Muse, OpenCode, T3 Code).",
+  "author": "u2n4 (originally by howznguyen)",
+  "main": "dist/cli.js",
+  "bin": {
+    "discord-coding-status": "dist/cli.js"
+  },
+  "type": "commonjs",
+  "files": [
+    "dist/",
+    "docs/*.md",
+    "README.md",
+    "LICENSE",
+    ".env.example"
+  ],
+  "scripts": {
+    "build": "node scripts/clean-dist.js && tsc && node scripts/make-bin.js",
+    "prepack": "npm run build",
+    "start": "node dist/cli.js daemon",
+    "setup": "node dist/cli.js setup",
+    "config": "node dist/cli.js config",
+    "status": "node dist/cli.js status",
+    "uninstall": "node dist/cli.js uninstall",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node scripts/run-tests.js",
+    "test:integration": "npm run build && node --test --test-concurrency=1 test/hook-discord.integration.test.js",
+    "test:stress": "npm run build && node --test --test-concurrency=1 test/hook-state.stress.test.js",
+    "hook": "node dist/cli.js hook",
+    "codex-hook": "node dist/cli.js codex-hook",
+    "claude-hook": "node dist/cli.js claude-hook",
+    "state": "node dist/cli.js state",
+    "clear": "node dist/cli.js clear",
+    "detect": "node dist/cli.js status"
+  },
+  "keywords": [
+    "discord",
+    "rich-presence",
+    "claude-code",
+    "codex",
+    "ai-coding",
+    "startup",
+    "launchagent",
+    "scheduled-task",
+    "cursor",
+    "antigravity",
+    "grok",
+    "muse",
+    "opencode",
+    "ai-model"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/u2n4/discord-coding-status.git"
+  },
+  "bugs": {
+    "url": "https://github.com/u2n4/discord-coding-status/issues"
+  },
+  "homepage": "https://github.com/u2n4/discord-coding-status#readme",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "discord-rpc": "^4.0.1",
+    "picocolors": "^1.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^5.8.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
