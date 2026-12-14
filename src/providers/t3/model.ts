@@ -302,8 +302,10 @@ function focusRows(db: Reader, previous: T3DatabaseSnapshot | null, sequence: nu
   if (previous?.threadId && previous.visited && previous.sequence !== null && sequence !== null
     && sequence > previous.sequence && sequence - previous.sequence <= 256) {
     try {
-      const count = db.prepare(`SELECT count(*) AS n FROM orchestration_events
-        WHERE sequence > ? AND sequence <= ? AND aggregate_kind = 'thread'`).get(previous.sequence, sequence).n;
+      // A WHERE on aggregate_kind can scan the entire (kind, stream, sequence)
+      // index. Filter the count inside the bounded primary-key range instead.
+      const count = db.prepare(`SELECT count(*) FILTER (WHERE aggregate_kind = 'thread') AS n
+        FROM orchestration_events WHERE sequence > ? AND sequence <= ?`).get(previous.sequence, sequence).n;
       if (count === sequence - previous.sequence) {
         const rows = db.prepare(CHANGED_MODEL_SQL).all(previous.threadId, previous.sequence, sequence) as T3FocusRow[];
         const best = rows[0];

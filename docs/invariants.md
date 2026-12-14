@@ -1,7 +1,8 @@
 # Presence invariants and regression checks
 
 Run `npm test` for the suite. After a build, `node scripts/bench-t3.js` measures
-100 reads following 20 warm-up reads on a synthetic database with 512 threads.
+100 reads following 20 warm-up reads on a synthetic database with 512 threads
+and 100,000 earlier events indexed by kind, stream and sequence.
 An optional argument points to a previous build's dist directory for alternating
 measurements. Use a build that already understands thread opens. The script
 checks the model after each change. Timings exclude Discord rendering.

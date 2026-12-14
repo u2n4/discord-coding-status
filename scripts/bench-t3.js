@@ -26,6 +26,10 @@ try {
   db.exec("PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF;" +
     "CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, payload_json TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT);" +
     "CREATE TABLE orchestration_events(sequence INTEGER PRIMARY KEY, aggregate_kind TEXT, stream_id TEXT);" +
+    "CREATE INDEX idx_orch_events_stream_sequence ON orchestration_events(aggregate_kind, stream_id, sequence);" +
+    // A long history catches queries whose cost grows with old thread events.
+    "WITH RECURSIVE history(i) AS (VALUES(-100000) UNION ALL SELECT i+1 FROM history WHERE i < -1) " +
+    "INSERT INTO orchestration_events SELECT i,'thread',CAST(-i % 512 AS TEXT) FROM history;" +
     "CREATE TABLE orchestration_v2_projection_metadata(projection_name TEXT PRIMARY KEY, schema_version INTEGER, last_sequence INTEGER);" +
     "INSERT INTO orchestration_v2_projection_metadata VALUES ('thread-projections',2,0);" +
     "CREATE TABLE orchestration_v2_projection_runs(thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT, provider TEXT, provider_instance_id TEXT);" +

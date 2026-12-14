@@ -1101,9 +1101,10 @@ test('property: choose the most recently reached visible thread across projectio
   try {
     db.exec("PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF; CREATE TABLE orchestration_v2_projection_metadata (projection_name TEXT PRIMARY KEY, schema_version INTEGER, last_sequence INTEGER);" +
       "INSERT INTO orchestration_v2_projection_metadata VALUES ('thread-projections',2,0);" +
-      "CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, aggregate_kind TEXT, stream_id TEXT)");
+      "CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, aggregate_kind TEXT, stream_id TEXT);" +
+      "CREATE INDEX idx_orch_events_stream_sequence ON orchestration_events(aggregate_kind, stream_id, sequence)");
     const upsert = db.prepare('INSERT OR REPLACE INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?)');
-    const log = db.prepare("INSERT INTO orchestration_events VALUES (?, 'thread', ?)");
+    const log = db.prepare('INSERT INTO orchestration_events VALUES (?, ?, ?)');
     const advance = db.prepare('UPDATE orchestration_v2_projection_metadata SET last_sequence = ?');
     for (let step = 1; step <= 160; step++) {
       const id = 't' + next(17);
@@ -1119,7 +1120,11 @@ test('property: choose the most recently reached visible thread across projectio
         lineage: flags === 1 ? { relationshipToParent: 'subagent' } : {}
       };
       upsert.run(id, JSON.stringify(payload), flags === 2 ? iso(0) : null, flags === 3 ? iso(0) : null, iso(updated));
-      if (step % 19 !== 0) log.run(step, id); // Event pruning must force a full scan.
+      // Missing and non-thread events both require a full scan.
+      if (step % 19 !== 0) {
+        if (step % 13 === 0) log.run(step, 'project', 'unrelated');
+        else log.run(step, 'thread', id);
+      }
       advance.run(step);
       if (flags >= 1 && flags <= 3) rows.delete(id);
       else rows.set(id, { model, rank: open === null && visit === null ? updated : 100 + Math.max(open ?? -1, visit ?? -1) });
