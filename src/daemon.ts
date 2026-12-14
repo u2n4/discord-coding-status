@@ -131,6 +131,7 @@ import {
   setRpcReadyKick,
   updateActivities
 } from './presence';
+import type { ProcessInfo } from './core/tools/types';
 import { toolFamilyForTool } from './core/tools/family';
 import {
   familiesForForegroundProcess,
@@ -618,6 +619,9 @@ async function runSlowCensusOnce(): Promise<void> {
   }
 }
 
+// Remember identity only, never a cached command line or model.
+let retainedProcess: Pick<ProcessInfo, 'pid' | 'createdAtMs'> | null = null;
+
 function hasLiveAiActivity(processList: Parameters<typeof detectActiveTools>[0]): boolean {
   try {
     if (detectStateTools().length > 0) {
@@ -999,15 +1003,17 @@ async function runFastPass(generation: number): Promise<void> {
   const cachedSnapshot = getCachedProcessList();
   // A CLI idle for minutes is still in use while its terminal is in front.
   const watcherPid = PROCESS_DETECTION_ENABLED ? getWatcherForegroundPid() : null;
-  const detectProcessTools = (focusPid: number | null | undefined) => (PROCESS_DETECTION_ENABLED
+  let focusedPids = processTreePids(watcherPid, cachedSnapshot);
+  const detectProcessTools = () => (PROCESS_DETECTION_ENABLED
     ? detectActiveTools(cachedSnapshot, toolProviders, {
       preferredSurfaceByFamily: PREFER_CODEX_CLI ? { codex: 'cli' } : {},
       idleGraceMs: PROCESS_IDLE_GRACE_MS,
       activeCpuMs: PROCESS_ACTIVE_CPU_MS,
-      focusedPids: processTreePids(focusPid, cachedSnapshot)
+      focusedPids,
+      retainedProcess
     })
     : []);
-  let processTools = detectProcessTools(watcherPid);
+  let processTools = detectProcessTools();
   debugLog(`Fast pass ${generation} found ${stateTools.length} state tool(s) and ${processTools.length} process tool(s).`);
   noteAiActivity(stateTools.length > 0 || processTools.length > 0);
   let merged = mergeActiveTools(stateTools, processTools);
@@ -1046,7 +1052,8 @@ async function runFastPass(generation: number): Promise<void> {
       if (typeof foregroundPid === 'number' && foregroundPid > 0) {
         // The watcher had no answer when detection ran: redo it with the
         // one-shot foreground so an idle focused CLI is not lost.
-        processTools = detectProcessTools(foregroundPid);
+        focusedPids = processTreePids(foregroundPid, cachedSnapshot);
+        processTools = detectProcessTools();
         merged = mergeActiveTools(stateTools, processTools);
         displayable = merged.filter((tool) => clientIdForTool(tool));
         aliveFamilies = new Set(displayable.map((tool) => toolFamilyForTool(tool)));
@@ -1090,6 +1097,20 @@ async function runFastPass(generation: number): Promise<void> {
   }
 
   const effectivePreferred = rememberLastFocusedFamily(currentForegroundFamily, aliveFamilies);
+
+  if (currentForegroundFamily && currentForegroundFamily === effectivePreferred) {
+    // Electron renderer processes can restart while the window stays open.
+    const instance = currentForegroundSurface === 'app' && typeof competingForegroundPid === 'number'
+      ? getCachedProcessByPid(competingForegroundPid)
+      : processTools.find((tool) => toolFamilyForTool(tool) === effectivePreferred
+        && tool.processInfo && focusedPids.has(tool.processInfo.pid))?.processInfo;
+    retainedProcess = instance ? { pid: instance.pid, createdAtMs: instance.createdAtMs } : null;
+  } else if (retainedProcess) {
+    const live = getCachedProcessByPid(retainedProcess.pid);
+    if (!effectivePreferred || !live || live.createdAtMs !== retainedProcess.createdAtMs) {
+      retainedProcess = null;
+    }
+  }
 
   // Native Muse instance selection (pre-enrich): when several Muse hook
   // sessions compete, only the foreground-associated or retained instance may

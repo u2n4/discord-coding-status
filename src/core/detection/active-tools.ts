@@ -14,6 +14,8 @@ export interface DetectActiveToolsOptions {
    * they have been idle: a CLI the user is looking at is in use.
    */
   focusedPids?: ReadonlySet<number>;
+  /** Keep only the last explicitly focused instance eligible during browser focus. */
+  retainedProcess?: Pick<ProcessInfo, 'pid' | 'createdAtMs'> | null;
 }
 
 const DEFAULT_IDLE_GRACE_MS = 5 * 60_000;
@@ -188,8 +190,11 @@ export function detectActiveTools(
   // same tool are alive (for example multiple idle Pi sessions under Knowns),
   // prefer the most recently active one instead of an arbitrary first match.
   const focused = options.focusedPids;
+  const retained = options.retainedProcess;
   const rankedCandidates = [...candidates]
-    .filter((candidate) => focused?.has(candidate.pid) || isRecentlyActive(activity.get(candidate.pid), now, idleGraceMs))
+    .filter((candidate) => focused?.has(candidate.pid)
+      || (retained && candidate.pid === retained.pid && candidate.createdAtMs === retained.createdAtMs)
+      || isRecentlyActive(activity.get(candidate.pid), now, idleGraceMs))
     .sort((left, right) => {
       // The instance under the focused window is the one the user is using.
       const focusDelta = Number(Boolean(focused?.has(right.pid))) - Number(Boolean(focused?.has(left.pid)));

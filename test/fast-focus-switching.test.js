@@ -86,6 +86,33 @@ test('A->B->Discord/browser retains B instead of reverting to the newest hook', 
   assert.equal(resolveEffectivePreferredFamily(null, 'codex', alive), 'codex');
 });
 
+test('Chrome keeps the last focused idle T3 process until it exits, even with a newer Claude hook', (t) => {
+  resetLastFocusedFamilyForTests();
+  t.after(resetLastFocusedFamilyForTests);
+  let now = NOW;
+  t.mock.method(Date, 'now', () => now);
+  const t3 = { ...processInfo(8701, 'T3 Code.exe', 'T3 Code.exe'), cpuMs: 100, createdAtMs: NOW - 1000 };
+  const chrome = processInfo(8702, 'chrome.exe', 'chrome.exe');
+  const background = hookTool('claude', 0);
+  function pass(processes, foreground, retainedProcess) {
+    const tools = detectActiveTools(processes, toolProviders, {
+      focusedPids: new Set([foreground]), retainedProcess
+    });
+    const family = familyForForegroundProcess(foreground, processes, toolProviders);
+    const all = [background, ...tools];
+    const preferred = rememberLastFocusedFamily(family, all.map(tool => tool.family));
+    return selectNewestTool(all, preferred);
+  }
+  const focused = pass([t3, chrome], t3.pid);
+  assert.equal(focused.family, 't3');
+  now += 301000;
+  background.updatedAt = now;
+  assert.equal(pass([t3, chrome], chrome.pid, focused.processInfo).family, 't3');
+  const reused = { ...t3, createdAtMs: now };
+  assert.deepEqual(detectActiveTools([reused], toolProviders, { retainedProcess: focused.processInfo }), []);
+  assert.equal(pass([chrome], chrome.pid, focused.processInfo).family, 'claude');
+});
+
 test('games are ignored and never shown; unrelated focus retains the AI', () => {
   resetLastFocusedFamilyForTests();
   const alive = ['codex'];
