@@ -135,7 +135,9 @@ test('setup from a packed npm install creates a self-contained runtime', {
     }
     // Reinstall using the public npx command with this release candidate as its source.
     // npm 10 treats a bare absolute path on Unix as a shell command.
-    const source = require('node:url').pathToFileURL(tarball).href;
+    // Keep the spec relative to the consumer. A file URL can encode the
+    // Windows runner's short TEMP path (RUNNER~1) as a literal RUNNER%7E1.
+    const source = 'file:../' + packed[0].filename;
     npm('npx', ['-y', '--no-prefer-offline', '--prefer-online', source, 'setup', ...flags], opts);
     const status = JSON.parse(cli('status', '--json'));
     if (process.platform === 'darwin') {
