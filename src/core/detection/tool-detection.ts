@@ -236,7 +236,7 @@ export function isGrokProcess(value: ProcessDescriptor | string): boolean {
     );
 }
 
-const T3_CODE_EXECUTABLE_REGEX = /^(?:t3 code(?: \([a-z0-9._ -]+\))?\.exe|t3code(?:\.exe)?|t3-code)$/;
+const T3_CODE_EXECUTABLE_REGEX = /^(?:t3 code(?: \([a-z0-9._ -]+\))?|t3-?code)(?:\.exe|\.appimage)?$/;
 const T3_CODE_MAC_BUNDLE_REGEX = /\/(?:t3 code(?: \([a-z0-9._ -]+\))?|t3code)\.app\/contents\//;
 
 // The desktop app, including channel builds (`T3 Code (Beta).exe`,
@@ -253,7 +253,7 @@ export function isT3CodeProcess(value: ProcessDescriptor | string): boolean {
 
 export function isT3NightlyProcess(value: ProcessDescriptor | string): boolean {
   const executable = executableBasename(value);
-  if (executable === 't3 code (nightly).exe') {
+  if (/^t3 code \(nightly\)(?:\.exe|\.appimage)?$/.test(executable)) {
     return true;
   }
   const text = normalizedProcessText(value).replace(/\\/g, '/');

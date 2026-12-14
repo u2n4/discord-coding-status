@@ -2,6 +2,7 @@
 
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
+import { linuxConfigHome } from '../../core/runtime/xdg';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -40,6 +41,8 @@ export function getAntigravityUserDataDir(): string {
   if (override) {
     return path.resolve(override);
   }
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'Antigravity');
+  if (process.platform === 'linux') return path.join(linuxConfigHome(), 'Antigravity');
   return path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Antigravity');
 }
 
@@ -48,8 +51,12 @@ export function getAntigravityLabelCacheFile(): string {
   if (override) {
     return path.resolve(override);
   }
-  const base = process.env.DISCORD_CODING_STATUS_HELPER_CACHE_DIR
-    || path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'discord-coding-status', 'cache');
+  const xdg = process.env.XDG_CACHE_HOME;
+  const root = process.platform === 'win32'
+    ? process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
+    : process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Caches')
+      : xdg && path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), '.cache');
+  const base = process.env.DISCORD_CODING_STATUS_HELPER_CACHE_DIR || path.join(root, 'discord-coding-status', 'cache');
   return path.join(base, 'antigravity-models.json');
 }
 
@@ -150,8 +157,8 @@ async function writePersistedLabels(list: LabelList, isCurrent: () => boolean): 
   tmpSequence += 1;
   const tmp = `${filePath}.${process.pid}.${tmpSequence}.tmp`;
   try {
-    await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
-    await fs.promises.writeFile(tmp, JSON.stringify({ fetchedAt: list.fetchedAt, labels: Object.fromEntries(list.labels) }, null, 2), 'utf8');
+    await fs.promises.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
+    await fs.promises.writeFile(tmp, JSON.stringify({ fetchedAt: list.fetchedAt, labels: Object.fromEntries(list.labels) }, null, 2), { mode: 0o600 });
     for (let attempt = 0; ; attempt += 1) {
       if (!isCurrent()) {
         throw new Error('refresh superseded');

@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import type { ProcessInfo } from '../../core/tools/types';
-import { isProcessAlive, parseWindowsProcessListJson } from './processes';
+import { isProcessAlive, parseWindowsProcessListJson, tryTargetedProcessQuery } from './processes';
 
 // Cached process snapshot for the fast focus/hook/model path.
 //
@@ -182,6 +182,8 @@ function upsertIntoCache(processes: ProcessInfo[]): void {
 }
 
 async function queryWindowsProcesses(filter: string): Promise<ProcessInfo[]> {
+  const rows = await tryTargetedProcessQuery(filter, TARGETED_TIMEOUT_MS);
+  if (rows) return rows;
   const command = [
     `@(Get-CimInstance Win32_Process -Filter "${filter}" |`,
     'Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,UserModeTime,KernelModeTime,CreationDate) |',

@@ -20,6 +20,7 @@ export interface DesktopInstallationProbe {
   kind: 'desktop';
   macCandidates: readonly MacDesktopCandidate[];
   windowsStartNames: readonly string[];
+  linuxExecutables?: readonly string[];
 }
 
 export interface PathInstallationProbe {

@@ -1,6 +1,7 @@
 'use strict';
 
 import * as fs from 'node:fs';
+import { linuxConfigHome } from '../../core/runtime/xdg';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
@@ -20,7 +21,7 @@ export function cursorStateDbPath(): string {
   if (process.platform === 'win32') {
     return path.join(process.env.APPDATA || '', 'Cursor', 'User', 'globalStorage', 'state.vscdb');
   }
-  return path.join(os.homedir(), '.config', 'Cursor', 'User', 'globalStorage', 'state.vscdb');
+  return path.join(linuxConfigHome(), 'Cursor', 'User', 'globalStorage', 'state.vscdb');
 }
 
 function sqliteQueryValue(databasePath: string, key: string): string | null {

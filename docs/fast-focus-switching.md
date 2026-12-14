@@ -12,12 +12,17 @@ atomic state retry are preserved.
 - Fast path (focus/hook/model events): reads the cache only. Unknown foreground
   PIDs merge a small targeted subtree (root + descendants, depth <= 4) with
   single-flight + 2s TTL dedup. No full census ever runs at sampler rate.
-- Foreground sampler (Windows only): ONE hidden persistent PowerShell child
-  (`src/adapters/system/foreground-watch.ts`, ~120ms) calling
-  `GetForegroundWindow`/`GetWindowThreadProcessId` with `Add-Type` once. It
-  emits PID-only lines on change; no titles or window text. The existing
-  oneshot `getForegroundPid()` is fallback only while the watcher has no data
-  or is unhealthy — never a second helper while healthy.
+- Windows setup compiles two C# sources into one local executable using
+  the .NET Framework compiler. The npm package contains only sources.
+  A SHA-256 digest in the installed runtime identifies the binary in the
+  sibling cache. The foreground and census workers run independently.
+- The foreground worker listens for `EVENT_SYSTEM_FOREGROUND` and writes only
+  a numeric PID on change. A 1 s check covers missed events. The sampling
+  interval applies only when Windows cannot install the event hook.
+- The census worker queries the same Win32_Process fields and executable
+  filter as PowerShell. An idle worker can answer a targeted PID or parent
+  query on the same pipe. Busy or unavailable workers use the original
+  bounded PowerShell lookup. Process details stay local.
 - Last-focused memory (`src/core/selection/last-focused.ts`): remembers the
   last displayable alive AI family. Null/browser/Discord/game focus retains it;
   the entry clears only when its family leaves the alive displayable set, never
@@ -45,32 +50,30 @@ atomic state retry are preserved.
 
 - Normal daemon exit: daemon closes the helper stdin (EOF) and SIGTERMs the
   child, with a SIGKILL fallback. No orphan, no new scheduled task.
-- Daemon crash/parent death: the helper polls its parent PID (~1s) and probes
-  stdin EOF every tick (non-blocking `BeginRead`/`WaitOne(0)`); either condition
-  exits the child promptly.
-- Toggles: `DISCORD_CODING_STATUS_FOREGROUND_WATCH=off` disables the sampler
-  (oneshot fallback). `DISCORD_CODING_STATUS_FOREGROUND_SAMPLE_MS` overrides
-  the 120ms cadence (clamped 50-1000; approved band 100-150ms).
+- The standalone workers wait on the parent process handle and exit on
+  stdin EOF. A failed worker can fall back independently to PowerShell.
+- Set `DISCORD_CODING_STATUS_WINDOWS_HELPER=0` before starting the daemon to
+  use PowerShell for both workers. This is also the default for source
+  builds without setup, missing compilers or a mismatched executable.
+- `DISCORD_CODING_STATUS_FOREGROUND_WATCH=off` disables the foreground watcher.
+  `DISCORD_CODING_STATUS_FOREGROUND_SAMPLE_MS` overrides its polling fallback
+  (120 ms by default, clamped to 50–1000 ms).
 
 ## Observation interface
 
 - `getForegroundWatcherStats()` (`dist/adapters/system/foreground-watch`):
-  `{ available, pid, startedAt, sampleMs, changes, lastPid, restarts,
+  `{ available, backend, pid, startedAt, sampleMs, changes, lastPid, restarts,
   lastError, uptimeMs, estimatedSamples }`.
 - `getProcessCacheStats()` (`dist/adapters/system/process-cache`):
   `{ size, updatedAt, refreshAttempts, refreshSucceeded, refreshDeduped,
   lastRefreshMs, inFlight }`.
-- Daemon log lines: `Foreground watcher started (PID <pid>, <ms>ms sampler).`,
+- Daemon log lines: `Foreground watcher started (PID <pid>, <backend>, <ms>ms fallback).`,
   `Foreground PID changed to ...`, `Fast pass ...`, `Watching selected Muse
   model file ...`.
 
-Helper CPU/memory are measured, not assumed. With the watcher PID from the log
-or stats, run in an admin PowerShell:
-
-```powershell
-Get-Process -Id <watcherPid> | Select-Object Id, ProcessName, WorkingSet64, PagedMemorySize64, CPU
-Get-Counter "\Process(powershell*)\% Processor Time" -SampleInterval 1 -MaxSamples 5
-```
+Measure the daemon together with its child processes. Private working set
+excludes shared pages. Divide CPU time by elapsed time and the number of
+logical processors to get the fraction of system CPU used.
 
 Focus->RPC-ACK is measured separately from visible Discord UI rendering: the
 benchmark below times daemon-side publish to a fake ACK; Manager measures live
@@ -101,6 +104,6 @@ node scripts/bench-fast-focus.js --iterations=50
   refresh; focus switches themselves are fast.
 - Hook-only mode (`PROCESS_DETECTION=off`) has no PID attribution, so
   foreground retention needs detection on (production default).
-- The sampler is Windows-only; other platforms use the oneshot fallback.
+- The sampler is Windows-only. macOS and Linux rely on hook events and process snapshots.
 - `estimatedSamples` is uptime/sampleMs, not an observed tick counter, because
   the helper emits only on PID change by design.

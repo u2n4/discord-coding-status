@@ -76,9 +76,11 @@ The screenshots are real Discord captures (Windows 11, November 2026).
 | --- | --- |
 | Discord **Desktop** app, signed in | The browser version of Discord cannot receive activity. |
 | Node.js 20 or newer | Install the **LTS** version from <https://nodejs.org>; it includes `npx`. Node.js 22.13+ is recommended: Cursor's model, the Antigravity fallback, and T3 Code are read with Node's built-in SQLite. |
-| Windows 10/11 | Tested here: every tool above, start-at-login, window-focus switching. |
-| macOS | Start-at-login and hooks come from the original project and are not re-tested. Antigravity's model list and Claude Desktop's model button are read on Windows only. |
-| Linux | Not supported by `setup`, `uninstall` or start-at-login, and untested. |
+| Windows 10/11 | Supports start-at-login and window-focus switching. Setup builds two lightweight workers locally with the .NET Framework compiler. PowerShell is the fallback. |
+| macOS | Run setup in a logged-in desktop session. A per-user LaunchAgent starts the daemon at login. |
+| Linux desktop | Requires Node.js, npm, `ps` (procps), and a desktop session. Setup uses XDG Autostart for login. Run as the same user as Discord, without `sudo`. |
+
+On macOS and Linux the app uses hooks and process snapshots. Window-focus switching and reading Claude Desktop’s model button are Windows-only. Linux checks for Discord’s local socket in native, Flatpak and Snap locations. Sandboxed clients must expose the socket to your user. A headless SSH session alone cannot provide Discord Desktop.
 
 In Discord, open **User Settings → Activity Privacy** and turn on sharing your activity, or nobody
 (including you) will see the card.
@@ -93,7 +95,7 @@ Run one command to install or update to the latest version on [npm](https://www.
 npx.cmd -y --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
 ```
 
-**macOS · Terminal**
+**macOS and Linux · Terminal**
 
 ```sh
 npx -y --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
@@ -115,7 +117,7 @@ if ($tag -cnotmatch '^v\d+\.\d+\.\d+$') { throw 'Could not find a stable release
 npx.cmd -y "$base/download/$tag/discord-coding-status.tgz" setup
 ```
 
-**macOS · Terminal**
+**macOS and Linux · Terminal**
 
 ```sh
 base=https://github.com/u2n4/discord-coding-status/releases
@@ -131,7 +133,7 @@ During setup, the installer performs four steps.
 
 1. Detects the AI tools on your computer.
 2. Copies the runtime to your user app-data folder.
-3. Starts the app and registers it for login using a Windows Scheduled Task or a macOS LaunchAgent.
+3. Registers a Windows Scheduled Task, macOS LaunchAgent or Linux XDG Autostart entry and starts the app. Append `--no-start` to defer launch until login.
 4. Installs lifecycle hooks for supported tools so model changes reach Discord quickly.
 
 ### After setup
@@ -139,7 +141,7 @@ During setup, the installer performs four steps.
 - In Codex, type `/hooks` and review the Discord Coding Status hooks. Codex runs them once you trust them.
 - Restart any open Codex, Claude Code, Grok Code or Muse Code session to load the hooks.
 
-T3 Code needs no agent hook. On Windows it reads thread selection locally and uses a
+T3 Code needs no agent hook. It reads thread selection locally and uses a
 250 ms fallback check while selected. The status display makes no model requests
 and adds no text to prompts. Provider hooks still take local CPU time. To skip
 per-tool callbacks, set `"skipToolHooks": true` in `~/discord-coding-status/config.json`
@@ -172,7 +174,7 @@ npx @u2n4/discord-coding-status hooks status
 ```
 
 `status` shows the background service and the tools it found. `hooks status` prints, as JSON, which
-hooks are installed for each tool.
+hooks are installed for each tool. Plain `status` can query provider quota services. Use `status --json` for a local startup check that skips quota requests.
 
 ## Configuration
 
@@ -218,6 +220,7 @@ Logs:
 | --- | --- |
 | Windows | `%LOCALAPPDATA%\discord-coding-status\logs\` |
 | macOS | `~/Library/Logs/discord-coding-status/` |
+| Linux | `$XDG_CONFIG_HOME/discord-coding-status/logs/` (defaults to `~/.config/discord-coding-status/logs/`) for manual setup and restarts. Desktop login output follows your session’s logging settings. |
 
 <details>
 <summary>Terminal-only extras</summary>
@@ -246,15 +249,14 @@ Your config and sessions are kept. If Codex says its hooks changed, trust them a
 
 ## Uninstall
 
-Remove the hooks first, while the program they point to still exists:
+Run the [install command](#install) with `uninstall` in place of `setup` on any supported system.
 
 ```sh
-npx @u2n4/discord-coding-status hooks uninstall
-npx @u2n4/discord-coding-status uninstall --purge
+npx -y --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest uninstall
 ```
 
-`uninstall` stops the background program and removes start-at-login and the copied program.
-`--purge` also deletes `~/discord-coding-status/` (config and sessions).
+Windows PowerShell users can use `npx.cmd`. This removes managed hooks, stops the background program and removes start-at-login and the copied program.
+Append `--purge` only if you also want to delete `~/discord-coding-status/` (config and sessions).
 Only the hooks this project added are removed and your own hooks and settings stay. Codex, Claude Code, Muse Code and Antigravity
 keep their previous file as a `.bak` copy; Grok Code's hooks live in a file of their own.
 
@@ -294,8 +296,9 @@ For a stable release, bump the package version and push the matching `vMAJOR.MIN
 GitHub Actions tests the tagged code, packages it as `discord-coding-status.tgz`, and attaches it
 to the GitHub release. The npm publishing workflow runs independently.
 
-Tests use a fake local Discord connection, so they run anywhere. CI runs Node.js 20 and 22 on Linux,
-and Node.js 22 on macOS and Windows.
+CI tests a packed npm install, update and removal on Ubuntu (Node.js 20 and 22), macOS and Windows (Node.js 22).
+It checks Windows launchers and macOS plists with isolated task and launchctl mocks. On Linux it starts a detached daemon
+and separately exchanges Discord activity frames with local test sockets. These checks use no real Discord accounts.
 
 | Folder | What lives there |
 | --- | --- |

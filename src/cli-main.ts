@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { renderStatusSummary, sessionToActivityItem } from './commands/status/summary';
+import { installWindowsHelper } from './adapters/system/windows-helper';
 import { detectSetupTools } from './adapters/system/installed-tools';
 import { runMetaCommand } from './commands/meta/command';
 import { runMenuCommand } from './commands/menu/command';
@@ -114,7 +115,16 @@ import {
   getNativeGrokQuotaText,
   getNativeOpencodeQuotaText
 } from './quota';
-import { startDaemon, stopDaemonFromLock } from './daemon';
+import { readDaemonLock, startDaemon, stopDaemonFromLock } from './daemon';
+import {
+  installLinuxAutostart,
+  linuxAutostartPath,
+  linuxDesktopEntry,
+  linuxLauncherMatches,
+  readLinuxAutostart,
+  startLinuxDaemon,
+  uninstallLinuxAutostart
+} from './adapters/startup/linux';
 
 function getInstallDirectory(): string {
   return path.join(CONFIG_DIR, 'app');
@@ -138,8 +148,32 @@ let daemonStopAttempted = false;
 function stopManagedDaemonFromLock(): void {
   const result = stopDaemonFromLock();
   if (result === 'still-running') {
+    if (process.platform === 'linux') throw new Error('Could not verify or stop the previous Linux daemon.');
     console.log(warning('The running daemon did not exit in time; the restarted daemon may refuse to start.'));
   }
+}
+
+function startLinuxRuntime(): void {
+  startLinuxDaemon(getRuntimeScriptPath(getInstallDirectory()), getLogDirectory(), () => readDaemonLock()?.pid);
+}
+
+function refreshManagedDaemon(skipRestart = isDaemonRestartSkipped()): DaemonRefreshResult {
+  if (process.platform === 'linux' && !skipRestart) {
+    try {
+      if (readLinuxAutostart() === null) return { status: 'not-installed' };
+      stopManagedDaemonFromLock();
+      startLinuxRuntime();
+      return { status: 'restarted' };
+    } catch (error) {
+      return { status: 'failed', error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  return restartManagedDaemon({
+    macosLaunchAgentId: MACOS_LAUNCH_AGENT_ID,
+    windowsTaskName: getWindowsTaskName(),
+    skipRestart,
+    stopDaemon: stopManagedDaemonFromLock
+  });
 }
 
 function stopRunningDaemonForUpdate(): void {
@@ -147,7 +181,9 @@ function stopRunningDaemonForUpdate(): void {
     return;
   }
 
-  if (process.platform === 'win32') {
+  if (process.platform === 'linux') {
+    stopManagedDaemonFromLock();
+  } else if (process.platform === 'win32') {
     try {
       execFileSync('schtasks', ['/End', '/TN', getWindowsTaskName()], { stdio: 'ignore' });
     } catch (_) {}
@@ -174,14 +210,12 @@ function stopRunningDaemonForUpdate(): void {
       const domain = `gui/${process.getuid ? process.getuid() : ''}`;
       execFileSync('launchctl', ['bootout', domain, plistPath], { stdio: 'ignore' });
     } catch (_) {}
+    stopManagedDaemonFromLock();
   }
 }
 
 function sleepSync(ms: number): void {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    // Busy wait for short durations
-  }
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function removeDirectoryWithRetry(target: string, maxAttempts = 5): void {
@@ -292,7 +326,7 @@ function copyRuntimeToInstallDir(): string {
   const installDir = getInstallDirectory();
   const tempDir = `${installDir}.tmp-${process.pid}`;
   fs.rmSync(tempDir, { recursive: true, force: true });
-  fs.mkdirSync(tempDir, { recursive: true });
+  fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
 
   try {
     copyPathIfExists(path.join(packageRoot, 'dist'), path.join(tempDir, 'dist'));
@@ -311,6 +345,9 @@ function copyRuntimeToInstallDir(): string {
       throw new Error(`Missing runtime dependencies: ${missingDependencies.join(', ')}`);
     }
 
+    if (process.platform === 'win32' && !installWindowsHelper(tempDir)) {
+      console.log(warning('Using PowerShell for Windows process and foreground detection.'));
+    }
     preserveWindowsLaunchers(installDir, tempDir, APP_ID);
     replaceDirectorySafe(tempDir, installDir);
     return getRuntimeScriptPath(installDir);
@@ -507,7 +544,7 @@ function compactConfigEntries(entries: Record<string, string>): Record<string, s
 }
 
 function writeSetupConfig(args: Record<string, string | boolean>): void {
-  fs.mkdirSync(USER_DATA_DIR, { recursive: true });
+  fs.mkdirSync(USER_DATA_DIR, { recursive: true, mode: 0o700 });
 
   const existing = readSetupConfigEntries();
   const fallbackClientId = getArgString(args, 'client-id')
@@ -549,7 +586,7 @@ function writeSetupConfig(args: Record<string, string | boolean>): void {
     DISCORD_CODING_STATUS_CODEX_QUOTA_SOURCE: quotaSource
   });
 
-  fs.writeFileSync(CONFIG_FILE, serializeJsonConfig(next));
+  fs.writeFileSync(CONFIG_FILE, serializeJsonConfig(next), { mode: 0o600 });
 }
 
 function printDaemonRefreshResult(result: DaemonRefreshResult): void {
@@ -581,16 +618,11 @@ function writeConfigEntries(
   entries: Record<string, string>,
   options: { action?: 'save' | 'reset'; skipRestart?: boolean } = {}
 ): void {
-  fs.mkdirSync(USER_DATA_DIR, { recursive: true });
-  fs.writeFileSync(CONFIG_FILE, serializeJsonConfig(compactConfigEntries(entries)));
+  fs.mkdirSync(USER_DATA_DIR, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(CONFIG_FILE, serializeJsonConfig(compactConfigEntries(entries)), { mode: 0o600 });
   const verb = options.action === 'reset' ? 'Reset' : 'Saved';
   console.log(success(`${verb} config: ${CONFIG_FILE}`));
-  const refreshResult = restartManagedDaemon({
-    macosLaunchAgentId: MACOS_LAUNCH_AGENT_ID,
-    windowsTaskName: getWindowsTaskName(),
-    skipRestart: options.skipRestart,
-    stopDaemon: stopManagedDaemonFromLock
-  });
+  const refreshResult = refreshManagedDaemon(options.skipRestart);
   printDaemonRefreshResult(refreshResult);
 }
 
@@ -611,10 +643,23 @@ function installStartup(scriptPath: string, startNow: boolean): string {
     });
   }
 
-  throw new Error('Setup currently supports macOS and Windows.');
+  if (process.platform === 'linux') {
+    const file = installLinuxAutostart(scriptPath);
+    if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+      console.log(warning('Automatic startup requires an XDG desktop session with Discord running as this user.'));
+    }
+    if (startNow) startLinuxRuntime();
+    return file;
+  }
+  throw new Error('Setup supports Linux desktops, macOS and Windows.');
 }
 
 function uninstallStartup(purge: boolean): void {
+  // Check ownership before removing hooks or stopping any process.
+  if (process.platform === 'linux') readLinuxAutostart();
+  for (const installer of hookInstallers) {
+    if (installer.status().managedCount > 0) installer.uninstall();
+  }
   if (process.platform === 'darwin') {
     const plistPath = getMacLaunchAgentPath(MACOS_LAUNCH_AGENT_ID);
     const domain = `gui/${process.getuid ? process.getuid() : ''}`;
@@ -628,15 +673,23 @@ function uninstallStartup(purge: boolean): void {
     try {
       execFileSync('schtasks', ['/Delete', '/TN', getWindowsTaskName(), '/F'], { stdio: 'ignore' });
     } catch (_) {
-      // It may already be deleted.
+      // A missing task is harmless. A task we can still see must not lose its launcher.
+      let present = false;
+      try {
+        execFileSync('schtasks', ['/Query', '/TN', getWindowsTaskName()], { stdio: 'ignore' });
+        present = true;
+      } catch { /* absent */ }
+      if (present) throw new Error('Could not remove the Windows task. Retry uninstall as an administrator.');
     }
-  } else {
-    throw new Error('Uninstall currently supports macOS and Windows.');
+  } else if (process.platform !== 'linux') {
+    throw new Error('Uninstall supports Linux desktops, macOS and Windows.');
   }
 
   stopManagedDaemonFromLock();
+  if (process.platform === 'linux') uninstallLinuxAutostart();
   fs.rmSync(getInstallDirectory(), { recursive: true, force: true });
   if (purge) {
+    if (process.platform === 'darwin') fs.rmSync(getLogDirectory(), { recursive: true, force: true });
     fs.rmSync(CONFIG_DIR, { recursive: true, force: true });
     fs.rmSync(USER_DATA_DIR, { recursive: true, force: true });
   }
@@ -654,6 +707,29 @@ async function printStartupStatus(args: Record<string, string | boolean> = {}): 
     const plistPath = getMacLaunchAgentPath(MACOS_LAUNCH_AGENT_ID);
     installed = fs.existsSync(plistPath);
     target = plistPath;
+    launcherTarget = getRuntimeScriptPath(getInstallDirectory());
+    if (installed) {
+      if (!fs.existsSync(launcherTarget)) missingTargets.push(launcherTarget);
+      try {
+        const argv = JSON.parse(execFileSync('/usr/bin/plutil', ['-extract', 'ProgramArguments', 'json', '-o', '-', plistPath], {
+          encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore']
+        }));
+        if (argv[1] !== launcherTarget || argv[2] !== 'daemon') missingTargets.push(plistPath);
+        fs.accessSync(argv[0], fs.constants.X_OK);
+      } catch { missingTargets.push(plistPath); }
+    }
+  } else if (process.platform === 'linux') {
+    target = linuxAutostartPath();
+    launcherTarget = getRuntimeScriptPath(getInstallDirectory());
+    try {
+      const entry = readLinuxAutostart();
+      installed = entry !== null;
+      if (entry && !linuxLauncherMatches(entry, launcherTarget)) missingTargets.push(target);
+    } catch {
+      installed = true;
+      missingTargets.push(target);
+    }
+    if (installed && !fs.existsSync(launcherTarget)) missingTargets.push(launcherTarget);
   } else if (process.platform === 'win32') {
     try {
       execFileSync('schtasks', ['/Query', '/TN', getWindowsTaskName()], { stdio: 'ignore' });
@@ -815,6 +891,12 @@ export async function runCli(command: string, args: CommandArgs): Promise<void> 
     process.exit(process.exitCode || 0);
   }
 
+  if (process.platform === 'linux' && !args['dry-run'] && !args.dry_run && (command === 'setup' || command === 'install')) {
+    // Validate prior ownership and paths before changing config or stopping the running app.
+    readLinuxAutostart();
+    linuxDesktopEntry(getRuntimeScriptPath(getInstallDirectory()));
+  }
+
   // Setup stops the managed daemon before copying the runtime and
   // re-registering the startup task. If any step after the stop fails
   // (npm install, schtasks/UAC, hooks), restart the previous daemon so a
@@ -852,7 +934,7 @@ export async function runCli(command: string, args: CommandArgs): Promise<void> 
     compactPath: compactHomePath,
     defaultStartupPath: process.platform === 'darwin'
       ? path.join(os.homedir(), 'Library', 'LaunchAgents', `${MACOS_LAUNCH_AGENT_ID}.plist`)
-      : getWindowsTaskName()
+      : process.platform === 'linux' ? linuxAutostartPath() : getWindowsTaskName()
   })) {
     process.exit(process.exitCode || 0);
   }
@@ -860,12 +942,7 @@ export async function runCli(command: string, args: CommandArgs): Promise<void> 
   } catch (error) {
     if ((command === 'setup' || command === 'install') && daemonStopAttempted && !args['no-start'] && !args.no_start) {
       try {
-        restartManagedDaemon({
-          macosLaunchAgentId: MACOS_LAUNCH_AGENT_ID,
-          windowsTaskName: getWindowsTaskName(),
-          skipRestart: isDaemonRestartSkipped(),
-          stopDaemon: stopManagedDaemonFromLock
-        });
+        refreshManagedDaemon();
       } catch (_) {
         // Best effort: the original setup error is what matters.
       }
@@ -882,12 +959,7 @@ export async function runCli(command: string, args: CommandArgs): Promise<void> 
       pathOverrides: { codexHome: CODEX_HOME }
     }, toolProviders)),
     findInstaller: (harness) => findHookInstaller(harness),
-    restartDaemon: () => restartManagedDaemon({
-      macosLaunchAgentId: MACOS_LAUNCH_AGENT_ID,
-      windowsTaskName: getWindowsTaskName(),
-      skipRestart: isDaemonRestartSkipped(),
-      stopDaemon: stopManagedDaemonFromLock
-    })
+    restartDaemon: () => refreshManagedDaemon()
   })) {
     process.exit(process.exitCode || 0);
   }

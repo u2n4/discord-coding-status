@@ -3,6 +3,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { linuxConfigHome } from './core/runtime/xdg';
 import { execFileSync } from 'node:child_process';
 import { createColors } from 'picocolors';
 
@@ -203,7 +204,7 @@ export function getConfigDirectory(): string {
     return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), APP_ID);
   }
 
-  return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), APP_ID);
+  return path.join(linuxConfigHome(), APP_ID);
 }
 
 export function dim(value: string): string {

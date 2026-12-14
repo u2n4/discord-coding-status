@@ -100,6 +100,7 @@ import { getClaudeSettingsFilePath } from './claude-hooks';
 import { onAntigravityLiveLabelsChanged } from './providers/antigravity/live-labels';
 import {
   APP_TITLE,
+  CONFIG_DIR,
   DETAIL_LEVEL,
   DISCORD_APPLICATIONS,
   FALLBACK_CLIENT_ID,
@@ -274,18 +275,65 @@ export function readDaemonLock(lockFile: string = DAEMON_LOCK_FILE): DaemonLockI
   return { pid, startedAt, raw };
 }
 
-/**
- * One CIM lookup of a PID's identity (Windows). Returns undefined when the
- * query itself failed (unknown), null when no such process exists.
- */
+function isLocalDaemonScript(script: string): boolean {
+  if (path.basename(script) !== 'cli.js') return false;
+  const installed = path.join(CONFIG_DIR, 'app', 'dist', 'cli.js');
+  const current = path.join(__dirname, 'cli.js');
+  if (script === installed || script === current) return true;
+  try {
+    const real = fs.realpathSync(script);
+    if (real === fs.realpathSync(current) || (fs.existsSync(installed) && real === fs.realpathSync(installed))) return true;
+    // A source build or an older npx install can share the same state file.
+    if (path.basename(path.dirname(real)) !== 'dist') return false;
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(real, '../../package.json'), 'utf8'));
+    return pkg.name === '@u2n4/discord-coding-status' && pkg.bin?.['discord-coding-status'] === 'dist/cli.js';
+  } catch { return false; }
+}
+
+function linuxDaemonIdentity(pid: number): DaemonProcessIdentity | null | undefined {
+  const proc = '/proc/' + pid;
+  try {
+    if (fs.statSync(proc).uid !== process.getuid?.()) return null;
+    const argv = fs.readFileSync(proc + '/cmdline', 'utf8').split('\0');
+    let i = 1;
+    // Only skip known runtime options. Never interpret arguments after -e as a script.
+    while (/^--(?:no-warnings|enable-source-maps|experimental-sqlite|disable-warning=.+|max-old-space-size=\d+)$/.test(argv[i])) i++;
+    if (argv[i] === '--') i++;
+    if (!argv[i] || argv[i + 1] !== 'daemon') return null;
+    const script = path.isAbsolute(argv[i]) ? argv[i] : path.resolve(fs.readlinkSync(proc + '/cwd'), argv[i]);
+    if (!isLocalDaemonScript(script)) return null;
+    let name: string;
+    try {
+      name = path.basename(fs.readlinkSync(proc + '/exe')).replace(/ \(deleted\)$/, '');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EACCES') throw error;
+      name = fs.readFileSync(proc + '/comm', 'utf8').trim();
+    }
+    return { name, commandLine: script + ' daemon', createdAtMs: null };
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined;
+  }
+}
+
+function macDaemonIdentity(pid: number): DaemonProcessIdentity | null | undefined {
+  try {
+    const row = execFileSync('/bin/ps', ['-ww', '-p', String(pid), '-o', 'uid=,lstart=,args='], {
+      encoding: 'utf8', timeout: 2000, env: { ...process.env, LC_ALL: 'C' }
+    }).trim();
+    const match = row.match(/^(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+\d\d:\d\d:\d\d\s+\d{4})\s+((?:\/\S*\/)?(?:node(?:js)?\d*|bun))\s+(\/.+?\/cli\.js) daemon$/);
+    if (!match || Number(match[1]) !== process.getuid?.() || !isLocalDaemonScript(match[4])) return null;
+    const created = Date.parse(match[2]);
+    return { name: path.basename(match[3]), commandLine: match[4] + ' daemon', createdAtMs: Number.isFinite(created) ? created : null };
+  } catch { return isProcessAlive(pid) ? undefined : null; }
+}
+
+// An unavailable lookup is unknown. A missing PID or a different command is stale.
 export function queryDaemonProcessIdentity(pid: number): DaemonProcessIdentity | null | undefined {
-  if (process.platform !== 'win32') {
-    return undefined;
-  }
   const safePid = Math.floor(pid);
-  if (!Number.isFinite(safePid) || safePid <= 0) {
-    return null;
-  }
+  if (!Number.isFinite(safePid) || safePid <= 0) return null;
+  if (process.platform === 'linux') return linuxDaemonIdentity(safePid);
+  if (process.platform === 'darwin') return macDaemonIdentity(safePid);
+  if (process.platform !== 'win32') return undefined;
   const command = [
     `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${safePid}";`,
     'if ($p) { [pscustomobject]@{ Name = [string]$p.Name; CommandLine = [string]$p.CommandLine;',
@@ -322,7 +370,7 @@ export function queryDaemonProcessIdentity(pid: number): DaemonProcessIdentity |
 
 /** True when `identity` looks like this app's daemon (node/bun running `cli.js daemon`). */
 export function isDaemonProcessIdentity(identity: DaemonProcessIdentity, lockStartedAt: number | null): boolean {
-  if (!/^(?:node|bun)(?:\.exe)?$/i.test(identity.name.trim())) {
+  if (!/^(?:node(?:js)?\d*|bun)(?:\.exe)?$/i.test(identity.name.trim())) {
     return false;
   }
   if (!/cli\.js/i.test(identity.commandLine) || !/(?:^|\s|")daemon(?:\s|"|$)/i.test(identity.commandLine)) {
@@ -383,7 +431,7 @@ export function acquireDaemonLock(
   lookup?: (pid: number) => DaemonProcessIdentity | null | undefined
 ): boolean {
   try {
-    fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+    fs.mkdirSync(path.dirname(lockFile), { recursive: true, mode: 0o700 });
   } catch (_) {
     // openSync below reports the real error.
   }
@@ -527,7 +575,7 @@ export function stopDaemonFromLock(
   }
   const deadline = Date.now() + (options.timeoutMs ?? 5_000);
   while (Date.now() < deadline) {
-    if (!isProcessAlive(lock.pid)) {
+    if (!isProcessAlive(lock.pid) || (process.platform === 'linux' && !options.lookup && linuxDaemonIdentity(lock.pid) === null)) {
       return 'stopped';
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
@@ -1282,7 +1330,7 @@ function startForegroundWatcherIfNeeded(): void {
   if (handle) {
     foregroundWatcherBackoff.noteStart(null);
     const stats = getForegroundWatcherStats();
-    log(`Foreground watcher started (PID ${stats.pid}, ${stats.sampleMs}ms sampler).`);
+    log(`Foreground watcher started (PID ${stats.pid}, ${stats.backend}, ${stats.sampleMs}ms fallback).`);
   } else {
     debugLog('Foreground watcher unavailable; using oneshot fallback.');
     foregroundWatcherStarted = false;
@@ -1324,7 +1372,7 @@ function startStateWatcher(): void {
 
   const stateDirectory = path.dirname(STATE_FILE);
   const stateFilename = path.basename(STATE_FILE);
-  fs.mkdirSync(stateDirectory, { recursive: true });
+  fs.mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
 
   try {
     const watcher = fs.watch(
@@ -1402,7 +1450,7 @@ async function shutdown(signal: string): Promise<void> {
     cancelReconnect(state);
   }
 
-  for (const [clientId, state] of rpcConnections) {
+  const clearing = [...rpcConnections].map(async ([clientId, state]) => {
     try {
       if (state.ready && state.client) {
         await state.client.clearActivity();
@@ -1411,7 +1459,9 @@ async function shutdown(signal: string): Promise<void> {
     } catch (error) {
       logError(`Failed to clear ${labelForClientId(clientId)} activity during shutdown`, error);
     }
-  }
+  });
+  // One deadline for all clients. A stalled socket cannot block an update.
+  await Promise.race([Promise.all(clearing), new Promise(resolve => setTimeout(resolve, 1500))]);
 
   for (const state of rpcConnections.values()) {
     // destroy() is async and rejects on a null socket; the wrapper swallows

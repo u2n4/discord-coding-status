@@ -207,6 +207,13 @@ function detectProbe(
     return runtime.pathExists(resolvedPath) ? resolvedPath : null;
   }
 
+  if (runtime.platform === 'linux') {
+    for (const candidate of probe.linuxExecutables ?? []) {
+      const found = findExecutable(candidate, runtime);
+      if (found) return found;
+    }
+    return null;
+  }
   if (runtime.platform === 'darwin') {
     return detectMacDesktopApp(probe, runtime);
   }

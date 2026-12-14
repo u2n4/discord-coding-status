@@ -36,6 +36,7 @@ export const t3DesktopProvider: ToolProvider = {
         { bundleName: 'T3 Code (Nightly).app' },
         { bundleName: 'T3 Code (Beta).app' }
       ],
+      linuxExecutables: ['t3-code', 't3code'],
       windowsStartNames: ['T3 Code (Nightly)', 'T3 Code (Beta)', 'T3 Code']
     }
   },

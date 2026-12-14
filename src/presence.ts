@@ -203,6 +203,10 @@ export async function connectToDiscord(clientId: string): Promise<void> {
 
       DiscordRPC.register(clientId);
       client = new DiscordRPC.Client({ transport: 'ipc' });
+      if (process.platform === 'linux') {
+        const { useLinuxDiscordSockets } = await import('./adapters/system/linux-discord');
+        useLinuxDiscordSockets(client);
+      }
       state.client = client;
 
       client.on('ready', () => {
@@ -453,7 +457,7 @@ export function claudeDesktopHostPid(proc: ProcessInfo, processes: ProcessInfo[]
   const exe = (entry: ProcessInfo | undefined) => String(entry?.executablePath || '').trim().toLowerCase();
   let current: ProcessInfo | undefined = byPid.get(proc.pid) || proc;
   const own = exe(current);
-  if (!/(?:^|[\\/])claude\.exe$/.test(own)) {
+  if (!/(?:^|[\\/])claude\.exe$/.test(own) && !own.endsWith('/claude.app/contents/macos/claude')) {
     return null;
   }
   for (let hops = 0; hops < 4; hops += 1) {

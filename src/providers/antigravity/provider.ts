@@ -28,6 +28,7 @@ export const antigravityDesktopProvider: ToolProvider = {
       macCandidates: [
         { bundleName: 'Antigravity.app' }
       ],
+      linuxExecutables: ['antigravity'],
       windowsStartNames: ['Antigravity']
     }
   },

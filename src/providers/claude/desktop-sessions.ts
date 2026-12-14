@@ -1,6 +1,7 @@
 'use strict';
 
 import * as fs from 'node:fs';
+import { linuxConfigHome } from '../../core/runtime/xdg';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ProcessInfo } from '../../core/tools/types';
@@ -65,6 +66,10 @@ function sessionRoots(desktopPid: number, processes: ProcessInfo[]): string[] {
   const running = runningDataDirs(desktopPid, processes);
   if (running.length) {
     return running.map((dir) => path.join(dir, 'claude-code-sessions'));
+  }
+  if (process.platform !== 'win32') {
+    const base = process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : linuxConfigHome();
+    return [path.join(base, 'Claude', 'claude-code-sessions')];
   }
   const roots: string[] = [];
   const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');

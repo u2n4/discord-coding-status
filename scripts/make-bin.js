@@ -17,3 +17,9 @@ const withShebang = content.startsWith('#!/usr/bin/env node')
 
 fs.writeFileSync(binPath, withShebang);
 fs.chmodSync(binPath, 0o755);
+
+// Ship portable sources only. Windows setup compiles them on the target machine.
+for (const source of ['foreground-sampler.cs', 'windows-helper.cs']) {
+  const relative = path.join('adapters', 'system', source);
+  fs.copyFileSync(path.join(__dirname, '..', 'src', relative), path.join(__dirname, '..', 'dist', relative));
+}

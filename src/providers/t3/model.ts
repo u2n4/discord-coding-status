@@ -3,6 +3,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { linuxConfigHome } from '../../core/runtime/xdg';
 import { mergeEffortWithUltracode } from '../../core/presence/effort';
 
 // T3 Code keeps the thread the user is looking at in ~/.t3/userdata/statev2.sqlite
@@ -757,7 +758,7 @@ export function getT3BrowserDataDirectory(): string {
   if (process.platform === 'darwin') {
     return path.join(os.homedir(), 'Library', 'Application Support', 't3code-v2');
   }
-  return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 't3code-v2');
+  return path.join(linuxConfigHome(), 't3code-v2');
 }
 
 export function getT3LocalStorageDirectory(): string {

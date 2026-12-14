@@ -27,7 +27,7 @@ export function installMacLaunchAgent(
   const plistPath = getMacLaunchAgentPath(options.launchAgentId);
   const launchAgentsDir = path.dirname(plistPath);
   fs.mkdirSync(launchAgentsDir, { recursive: true });
-  fs.mkdirSync(options.logDirectory, { recursive: true });
+  fs.mkdirSync(options.logDirectory, { recursive: true, mode: 0o700 });
 
   const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -46,7 +46,12 @@ export function installMacLaunchAgent(
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <true/>
+  <dict><key>SuccessfulExit</key><false/></dict>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${xmlEscape(path.dirname(process.execPath))}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
   <key>StandardOutPath</key>
   <string>${xmlEscape(path.join(options.logDirectory, 'discord-coding-status.log'))}</string>
   <key>StandardErrorPath</key>
@@ -55,7 +60,7 @@ export function installMacLaunchAgent(
 </plist>
 `;
 
-  fs.writeFileSync(plistPath, plist);
+  fs.writeFileSync(plistPath, plist, { mode: 0o600 });
 
   if (startNow) {
     const domain = `gui/${process.getuid ? process.getuid() : ''}`;
@@ -63,10 +68,18 @@ export function installMacLaunchAgent(
       execFileSync('launchctl', ['bootout', domain, plistPath], { stdio: 'ignore' });
     } catch (_) {}
 
-    try {
-      execFileSync('launchctl', ['bootstrap', domain, plistPath], { stdio: 'ignore' });
-    } catch (_) {
-      execFileSync('launchctl', ['load', plistPath], { stdio: 'ignore' });
+    // bootout can still be unloading the previous job when bootstrap runs.
+    execFileSync('launchctl', ['enable', domain + '/' + options.launchAgentId], { stdio: 'ignore' });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        execFileSync('launchctl', ['bootstrap', domain, plistPath], { stdio: 'ignore' });
+        break;
+      } catch (error) {
+        if ((error as { status?: number }).status !== 5 || attempt >= 3) {
+          throw new Error('Could not start the LaunchAgent. Run setup from a logged-in macOS desktop session.', { cause: error });
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150 * (attempt + 1));
+      }
     }
   }
 
@@ -205,7 +218,7 @@ export function writeWindowsLauncher(
 ): string {
   const launcherPath = path.join(options.installDirectory, 'run-daemon.cmd');
   fs.mkdirSync(options.installDirectory, { recursive: true });
-  fs.mkdirSync(options.logDirectory, { recursive: true });
+  fs.mkdirSync(options.logDirectory, { recursive: true, mode: 0o700 });
 
   const outLog = path.join(options.logDirectory, 'discord-coding-status.log');
   const errLog = path.join(options.logDirectory, 'discord-coding-status.error.log');

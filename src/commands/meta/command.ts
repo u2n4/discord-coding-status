@@ -39,7 +39,7 @@ ${pc.bold('Usage:')}
   discord-coding-status config --reset        Reset the config to defaults
   discord-coding-status config --no-restart   Save without restarting the daemon
   discord-coding-status daemon                Start the Discord Rich Presence daemon
-  discord-coding-status uninstall             Remove startup entry
+  discord-coding-status uninstall             Remove managed hooks, startup entry and runtime
   discord-coding-status status                Print startup status
   discord-coding-status hooks setup           Install hooks for every detected harness
   discord-coding-status hooks setup codex     Install hooks for named harnesses only

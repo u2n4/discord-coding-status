@@ -1,26 +1,14 @@
 'use strict';
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { windowsHelperPath } from './windows-helper';
 import { createHash } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-// Persistent Windows foreground sampler: ONE hidden PowerShell child that calls
-// GetForegroundWindow/GetWindowThreadProcessId every ~120ms and emits PID-only
-// lines on change. No titles, text, or window content ever leave the helper.
-//
-// Verified Win32 signatures (Manager, Microsoft docs):
-// - GetForegroundWindow returns HWND/IntPtr/null:
-//   https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getforegroundwindow
-// - GetWindowThreadProcessId(HWND, out DWORD pid) returns DWORD threadId,
-//   zero on failure:
-//   https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowthreadprocessid
-//
-// Lifecycle: the daemon kills the child on normal exit (stdin close + SIGTERM
-// fallback). The child self-exits when the parent PID is gone (polled ~1s) or
-// when its stdin pipe reaches EOF (non-blocking BeginRead probe each tick), so
-// a crashed daemon cannot orphan it. No new scheduled task is created.
-
+// Both hosts use the same event-driven C# sampler. Only numeric PIDs cross
+// this pipe. EOF or a signalled parent handle ends the child.
 export const FOREGROUND_WATCH_SAMPLE_MS_DEFAULT = 120;
 export const FOREGROUND_WATCH_SAMPLE_MS_MIN = 50;
 export const FOREGROUND_WATCH_SAMPLE_MS_MAX = 1000;
@@ -36,6 +24,10 @@ export function resolveForegroundSampleMs(): number {
     return FOREGROUND_WATCH_SAMPLE_MS_DEFAULT;
   }
 
+  return normalizeSampleMs(raw);
+}
+
+function normalizeSampleMs(raw: number): number {
   const floored = Math.floor(raw);
   if (!Number.isFinite(floored) || floored <= 0) {
     return FOREGROUND_WATCH_SAMPLE_MS_DEFAULT;
@@ -72,46 +64,17 @@ export function buildForegroundSamplerScript(parentPid: number, sampleMs: number
     throw new Error(`Invalid parent PID for foreground sampler: ${String(parentPid)}`);
   }
   const safeParent = flooredParent;
-  const flooredSample = Math.floor(sampleMs);
-  const safeSample = !Number.isFinite(flooredSample) || flooredSample <= 0
-    ? FOREGROUND_WATCH_SAMPLE_MS_DEFAULT
-    : Math.min(
-      FOREGROUND_WATCH_SAMPLE_MS_MAX,
-      Math.max(FOREGROUND_WATCH_SAMPLE_MS_MIN, flooredSample)
-    );
+  const safeSample = normalizeSampleMs(sampleMs);
 
   // The sampling loop runs as compiled C# inside the one PowerShell helper:
   // SetWinEventHook(EVENT_SYSTEM_FOREGROUND) reports a focus change the moment
-  // it happens (no polling), and a 1 s timer re-reads the foreground window to
-  // catch anything the hook missed and checks that the parent daemon is still
-  // alive. stdin EOF (daemon gone or stopping) exits immediately. If the hook
+  // it happens. A 1 s timer catches missed changes. Parent exit or stdin
+  // EOF (daemon gone or stopping) exits immediately. If the hook
   // cannot be installed the helper falls back to polling every $watchSample ms.
   // stdout stays PID-only (0 = unknown); failures go to stderr with exit 2/3 so
   // the daemon falls back to the oneshot path. Never name a variable `$pid`
   // (PowerShell automatic variable): script variables use the `$watch*` prefix.
-  const csharp = [
-    'using System; using System.Diagnostics; using System.Runtime.InteropServices; using System.Threading;',
-    'namespace Win32 { public static class ForegroundSampler {',
-    'public delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);',
-    '[StructLayout(LayoutKind.Sequential)] public struct Msg { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public int x; public int y; }',
-    '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
-    '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);',
-    '[DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventProc callback, uint processId, uint threadId, uint flags);',
-    '[DllImport("user32.dll")] static extern int GetMessage(out Msg msg, IntPtr hwnd, uint filterMin, uint filterMax);',
-    'static WinEventProc hookCallback; static Timer checkTimer; static int lastForeground = -1; static int failures = 0; static readonly object gate = new object();',
-    'static void Emit() { int foreground = 0; try { IntPtr hwnd = GetForegroundWindow(); if (hwnd != IntPtr.Zero) { uint owner = 0; uint thread = GetWindowThreadProcessId(hwnd, out owner); if (thread != 0 && owner != 0) { foreground = (int)owner; } } failures = 0; } catch (Exception error) { failures++; if (failures >= 20) { Console.Error.WriteLine("foreground sampler native API failed: " + error.Message); Environment.Exit(3); } }',
-    ' lock (gate) { if (foreground != lastForeground) { lastForeground = foreground; Console.Out.WriteLine(foreground); Console.Out.Flush(); } } }',
-    'public static int Run(int parent, int sampleMs) {',
-    ' Thread stdinWatch = new Thread(delegate() { try { System.IO.Stream input = Console.OpenStandardInput(); byte[] buffer = new byte[16]; while (input.Read(buffer, 0, buffer.Length) > 0) { } } catch { } Environment.Exit(0); });',
-    ' stdinWatch.IsBackground = true; stdinWatch.Start();',
-    ' checkTimer = new Timer(delegate(object state) { try { Process.GetProcessById(parent).Dispose(); } catch { Environment.Exit(0); } Emit(); }, null, 1000, 1000);',
-    ' hookCallback = new WinEventProc(delegate(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time) { Emit(); });',
-    ' IntPtr installed = SetWinEventHook(3, 3, IntPtr.Zero, hookCallback, 0, 0, 0);',
-    ' Emit();',
-    ' if (installed == IntPtr.Zero) { while (true) { Thread.Sleep(sampleMs); Emit(); } }',
-    ' Msg message; while (GetMessage(out message, IntPtr.Zero, 0, 0) > 0) { }',
-    ' return 0; } } }'
-  ].join(' ');
+  const csharp = readFileSync(path.join(__dirname, 'foreground-sampler.cs'), 'utf8').replace(/'/g, "''");
 
   // Compiling the C# (csc) costs ~2.5 s per helper start, so it is compiled once
   // into a DLL named after the source hash and later starts only load it. A
@@ -138,6 +101,7 @@ export function buildForegroundSamplerScript(parentPid: number, sampleMs: number
 
 export interface ForegroundWatcherStats {
   available: boolean;
+  backend: 'standalone' | 'powershell' | null;
   pid: number | null;
   startedAt: number | null;
   sampleMs: number;
@@ -156,6 +120,7 @@ export interface ForegroundWatcherHandle {
   sampleMs: number;
 }
 
+let standaloneFailed = false;
 let activeChild: ChildProcess | null = null;
 let activeHandle: ForegroundWatcherHandle | null = null;
 let activeOnPid: ((pid: number | null) => void) | null = null;
@@ -163,6 +128,7 @@ let activeOnExit: (() => void) | null = null;
 let stdoutBuffer = '';
 let stderrBuffer = '';
 let stderrCaptured = false;
+let seenPid = false;
 let changes = 0;
 let lastPid: number | null = null;
 let restarts = 0;
@@ -206,11 +172,13 @@ function handleStdoutChunk(chunk: string): void {
 
     // PID-only protocol: a bare integer per change, 0 for unknown.
     const parsed = Number(text);
-    const pid = Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : null;
-    if (pid === lastPid && changes > 0) {
+    if (!Number.isSafeInteger(parsed) || parsed < 0) continue;
+    const pid = parsed || null;
+    if (seenPid && pid === lastPid) {
       continue;
     }
 
+    seenPid = true;
     changes += 1;
     lastPid = pid;
 
@@ -247,53 +215,30 @@ export function startForegroundWatcher(
     return activeHandle;
   }
 
-  const sampleMs = options.sampleMs ?? resolveForegroundSampleMs();
-  let script: string;
+  const sampleMs = normalizeSampleMs(options.sampleMs ?? resolveForegroundSampleMs());
+  const exe = standaloneFailed ? null : windowsHelperPath();
+  const spawnOptions = { windowsHide: true, detached: false };
+  let child: ChildProcess | undefined;
   try {
-    script = buildForegroundSamplerScript(parentPid, sampleMs);
-  } catch (error) {
-    lastError = error instanceof Error ? error.message : String(error);
-    return null;
-  }
-
-  let child: ChildProcess;
-  try {
-    child = spawn('powershell.exe', [
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-Command',
-      script
-    ], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-      detached: false
-    });
-  } catch (error) {
-    lastError = error instanceof Error ? error.message : String(error);
-    return null;
-  }
-
-  if (!child.pid) {
-    lastError = 'foreground sampler spawned without a PID';
-    try {
-      child.kill();
-    } catch (_) {
-      // Best effort cleanup for a failed spawn.
+    child = exe
+      ? spawn(exe, ['foreground', String(Math.floor(parentPid)), String(sampleMs)], spawnOptions)
+      : spawn('powershell.exe', [
+          '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+          buildForegroundSamplerScript(parentPid, sampleMs)
+        ], spawnOptions);
+    // Blocked executables can emit an asynchronous error after spawn returns.
+    if (!child.pid) child.on('error', () => {});
+    child.stdin?.on('error', () => {});
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) {
+      throw new Error('foreground sampler exited before becoming ready');
     }
-    return null;
-  }
-
-  // Verify the child is actually live, not merely spawned.
-  if (child.exitCode !== null || child.signalCode !== null) {
-    lastError = 'foreground sampler exited before becoming ready';
-    return null;
-  }
-  try {
     process.kill(child.pid, 0);
-  } catch (_) {
-    lastError = 'foreground sampler PID is not alive after spawn';
-    return null;
+  } catch (error) {
+    child?.stdin?.end();
+    lastError = error instanceof Error ? error.message : String(error);
+    if (!exe) return null;
+    standaloneFailed = true;
+    return startForegroundWatcher(onPid, onExit, options);
   }
 
   startCount += 1;
@@ -302,6 +247,7 @@ export function startForegroundWatcher(
   }
   lastError = null;
 
+  seenPid = false;
   activeChild = child;
   activeOnPid = onPid;
   activeOnExit = onExit || null;
@@ -315,31 +261,18 @@ export function startForegroundWatcher(
     sampleMs
   };
 
-  try {
-    child.stdin?.on('error', () => {});
-  } catch (_) {
-    // stdin error listeners are best effort.
-  }
-
-  try {
-    child.stdout?.setEncoding('utf8');
-    child.stdout?.on('data', (chunk: string | Buffer) => {
-      handleStdoutChunk(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
-    });
-  } catch (_) {
-    // stdout listeners are best effort.
-  }
-
-  try {
-    child.stderr?.setEncoding('utf8');
-    child.stderr?.on('data', (chunk: string | Buffer) => {
-      handleStderrChunk(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
-    });
-  } catch (_) {
-    // stderr listeners are best effort.
-  }
+  child.stdout?.setEncoding('utf8');
+  child.stdout?.on('data', (chunk: string) => {
+    if (activeChild === child) handleStdoutChunk(chunk);
+  });
+  child.stderr?.setEncoding('utf8');
+  child.stderr?.on('data', (chunk: string) => {
+    if (activeChild === child) handleStderrChunk(chunk);
+  });
 
   const notifyExit = (error?: unknown, exitCode?: number | null): void => {
+    if (activeChild !== child) return;
+    if (exe) standaloneFailed = true;
     if (error) {
       lastError = error instanceof Error ? error.message : String(error);
     } else if (typeof exitCode === 'number' && exitCode !== 0 && !stderrCaptured) {
@@ -349,12 +282,8 @@ export function startForegroundWatcher(
     const callback = activeOnExit;
     // Clear active state before invoking the callback so a restart from the
     // callback cannot observe a half-dead singleton.
-    const wasActive = activeChild === child;
-    if (wasActive) {
-      resetActiveState();
-    }
-
-    if (wasActive && callback) {
+    resetActiveState();
+    if (callback) {
       try {
         callback();
       } catch (_) {
@@ -371,7 +300,6 @@ export function startForegroundWatcher(
 
 export function stopForegroundWatcher(): void {
   const child = activeChild;
-  const callbackSuppressed = activeOnExit;
   // Suppress the exit callback: a deliberate stop is not a crash and must not
   // schedule a restart.
   activeOnExit = null;
@@ -382,10 +310,8 @@ export function stopForegroundWatcher(): void {
   }
 
   resetActiveState();
-  void callbackSuppressed;
 
-  // Normal-exit path: closing stdin lets the sampler observe EOF and exit on
-  // its own within a tick; SIGTERM/SIGKILL are fallbacks if it lingers.
+  // EOF normally ends the sampler immediately. Terminate it if it lingers.
   try {
     child.stdin?.end();
   } catch (_) {
@@ -439,6 +365,7 @@ export function getForegroundWatcherStats(): ForegroundWatcherStats {
 
   return {
     available: isForegroundWatcherHealthy(),
+    backend: activeChild ? (activeChild.spawnfile === 'powershell.exe' ? 'powershell' : 'standalone') : null,
     pid: activeHandle?.pid ?? null,
     startedAt,
     sampleMs,
@@ -458,6 +385,7 @@ export function resetForegroundWatcherForTests(): void {
     resetActiveState();
   }
 
+  standaloneFailed = false;
   changes = 0;
   lastPid = null;
   restarts = 0;

@@ -1,6 +1,8 @@
 'use strict';
 
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import * as fs from 'node:fs';
+import { windowsHelperPath } from './windows-helper';
 import { promisify } from 'node:util';
 import type { ProcessInfo } from '../../core/tools/types';
 
@@ -28,14 +30,16 @@ export async function getProcessList(): Promise<ProcessInfo[]> {
     return getWindowsProcessList();
   }
 
-  const { stdout } = await execFileAsync('ps', ['ax', '-o', 'pid=,time=,comm=,args='], {
+  const args = ['-axww', '-o', 'pid=,ppid=,time=,lstart=,args='];
+  const { stdout } = await execFileAsync('ps', args, {
+    env: { ...process.env, LC_ALL: 'C' },
     timeout: PS_TIMEOUT_MS,
-    maxBuffer: 1024 * 1024
+    maxBuffer: 8 * 1024 * 1024
   }) as { stdout: string };
 
   return stdout
     .split('\n')
-    .map(parseProcessLine)
+    .map(line => parseProcessLine(line))
     .filter((processInfo): processInfo is ProcessInfo => Boolean(processInfo));
 }
 
@@ -108,12 +112,13 @@ async function getWindowsProcessListOneShot(): Promise<ProcessInfo[]> {
 // --- persistent census helper ----------------------------------------------
 // Starting powershell.exe costs ~0.6 s of CPU, which dominated the daemon's
 // footprint at one census every 10 s. The daemon (only the daemon: short CLI
-// commands keep the one-shot path) keeps ONE PowerShell alive and asks it for
+// commands keep the one-shot path) uses one WMI worker or PowerShell for
 // each census over stdin. The helper exits by itself when the daemon's pipe
 // closes, so it cannot outlive a crashed or killed daemon. Any failure falls
 // back to the one-shot spawn; repeated failures disable the helper for a while.
 
 const CENSUS_END_MARKER = '<<dcs-census-end>>';
+const CENSUS_END_LINE = new RegExp('^' + CENSUS_END_MARKER + '\\r?\\n', 'm');
 const CENSUS_HELPER_SCRIPT = [
   '$ErrorActionPreference = "Stop"',
   '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
@@ -129,6 +134,7 @@ const CENSUS_HELPER_FAILURE_LIMIT = 3;
 const CENSUS_HELPER_COOLDOWN_MS = 10 * 60_000;
 
 let persistentCensusEnabled = false;
+let standaloneFailed = false;
 let censusHelper: ChildProcessWithoutNullStreams | null = null;
 let censusBuffer = '';
 let censusPending: { resolve: (rows: string) => void; reject: (error: Error) => void; timer: NodeJS.Timeout } | null = null;
@@ -163,18 +169,25 @@ export function stopCensusHelper(): void {
 }
 
 function startCensusHelper(): ChildProcessWithoutNullStreams {
-  const child = spawn('powershell.exe', [
-    '-NoProfile',
-    '-NonInteractive',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-Command',
-    CENSUS_HELPER_SCRIPT
-  ], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  const exe = standaloneFailed ? null : windowsHelperPath();
+  let child: ChildProcessWithoutNullStreams;
+  try {
+    child = exe
+      ? spawn(exe, ['census', String(process.pid), WINDOWS_CENSUS_FILTER], { windowsHide: true })
+      : spawn('powershell.exe', [
+          '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', CENSUS_HELPER_SCRIPT
+        ], { windowsHide: true });
+  } catch (error) {
+    if (!exe) throw error;
+    standaloneFailed = true;
+    return startCensusHelper();
+  }
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk: string) => {
+    if (censusHelper !== child) return;
     censusBuffer += chunk;
-    const markerAt = censusBuffer.indexOf(CENSUS_END_MARKER);
+    // A command line inside the JSON can itself contain the marker text.
+    const markerAt = censusBuffer.search(CENSUS_END_LINE);
     if (markerAt < 0 || !censusPending) {
       return;
     }
@@ -191,10 +204,12 @@ function startCensusHelper(): ChildProcessWithoutNullStreams {
   });
   child.stderr.resume();
   const onGone = () => {
-    if (censusHelper === child) {
-      censusHelper = null;
-      censusBuffer = '';
-    }
+    if (censusHelper !== child) return;
+    if (exe) standaloneFailed = true;
+    censusHelper = null;
+    censusBuffer = '';
+    child.stdin.destroy();
+    if (child.pid && child.exitCode === null && child.signalCode === null) child.kill();
     if (censusPending) {
       const pending = censusPending;
       censusPending = null;
@@ -209,6 +224,7 @@ function startCensusHelper(): ChildProcessWithoutNullStreams {
   // falling back to the one-shot census.
   child.stdin.on('error', onGone);
   child.stdout.on('error', onGone);
+  child.stderr.on('error', onGone);
   // Never keep the daemon's event loop alive on the helper's account.
   child.unref();
   (child.stdin as unknown as { unref?: () => void }).unref?.();
@@ -217,8 +233,12 @@ function startCensusHelper(): ChildProcessWithoutNullStreams {
   return child;
 }
 
-function queryCensusHelper(): Promise<string> {
+function queryCensusHelper(request = 'census', timeoutMs = PS_TIMEOUT_MS): Promise<string> {
   const run = () => new Promise<string>((resolve, reject) => {
+    if (request !== 'census' && !standaloneRunning()) {
+      reject(new Error('targeted helper unavailable'));
+      return;
+    }
     if (!censusHelper) {
       censusHelper = startCensusHelper();
     }
@@ -230,12 +250,13 @@ function queryCensusHelper(): Promise<string> {
       }
       // A wedged helper is replaced on the next request.
       if (censusHelper === child) {
+        if (standaloneRunning()) standaloneFailed = true;
         stopCensusHelper();
       }
-    }, PS_TIMEOUT_MS);
+    }, timeoutMs);
     censusPending = { resolve, reject, timer };
     try {
-      child.stdin.write('census\n');
+      child.stdin.write(request + '\n');
     } catch (error) {
       clearTimeout(timer);
       censusPending = null;
@@ -248,6 +269,21 @@ function queryCensusHelper(): Promise<string> {
   return next;
 }
 
+function standaloneRunning(): boolean {
+  return Boolean(censusHelper && censusHelper.spawnfile !== 'powershell.exe');
+}
+
+// Only use the existing worker. CLI invocations and busy or unavailable
+// workers retain the original bounded PowerShell lookup.
+export async function tryTargetedProcessQuery(filter: string, timeoutMs: number): Promise<ProcessInfo[] | null> {
+  if (!standaloneRunning() || censusPending || /[\r\n]/.test(filter) || filter === 'census') return null;
+  try {
+    return parseWindowsProcessListJson(await queryCensusHelper(filter, timeoutMs));
+  } catch {
+    return null;
+  }
+}
+
 async function getWindowsProcessList(): Promise<ProcessInfo[]> {
   if (persistentCensusEnabled && Date.now() >= censusDisabledUntil) {
     try {
@@ -255,6 +291,10 @@ async function getWindowsProcessList(): Promise<ProcessInfo[]> {
       censusFailures = 0;
       return rows;
     } catch (_) {
+      if (standaloneRunning()) {
+        standaloneFailed = true;
+        stopCensusHelper();
+      }
       censusFailures += 1;
       if (censusFailures >= CENSUS_HELPER_FAILURE_LIMIT) {
         censusFailures = 0;
@@ -298,21 +338,26 @@ function parseCreationDate(value: unknown): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-function parseProcessLine(line: string): ProcessInfo | null {
-  const trimmed = line.trim();
-  const match = trimmed.match(/^(\d+)\s+(\S+)\s+(.+)$/);
-
-  if (!match) {
-    return null;
-  }
-
+// Both procps and macOS ps emit lstart in local time. Keep the entire argv
+// string intact, including spaces in app bundles and long model arguments.
+export function parseProcessLine(line: string): ProcessInfo | null {
+  const raw = line.trim();
+  const match = raw.match(/^(\d+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+\d\d:\d\d:\d\d\s+\d{4})\s+(.+)$/);
+  if (!match) return null;
   const pid = Number(match[1]);
-  const cpuSeconds = parseCpuSeconds(match[2]);
-
+  const cpuSeconds = parseCpuSeconds(match[3]);
+  const created = Date.parse(match[4]);
+  const commandLine = match[5];
+  let executablePath = commandLine.match(/^(.+?\.app\/Contents\/MacOS\/.+?)(?=\s+-|$)/i)?.[1]
+    || commandLine.match(/^(\/\S+)/)?.[1];
+  if (process.platform === 'linux' && (!executablePath || !fs.existsSync(executablePath))) {
+    try {
+      executablePath = fs.readlinkSync('/proc/' + pid + '/exe');
+    } catch { /* A protected or exited process may have no accessible executable. */ }
+  }
   return {
-    pid,
-    line: match[3],
-    raw: trimmed,
+    pid, ppid: Number(match[2]), raw, executablePath, commandLine, line: commandLine,
+    createdAtMs: Number.isFinite(created) ? created : undefined,
     cpuMs: cpuSeconds === null ? undefined : cpuSeconds * 1000
   };
 }
@@ -358,6 +403,7 @@ export async function getCwdForProcess(processInfo: ProcessInfo | undefined): Pr
   }
 
   try {
+    if (process.platform === 'linux') return await fs.promises.readlink('/proc/' + processInfo.pid + '/cwd');
     const { stdout } = await execFileAsync('lsof', [
       '-a',
       '-p',

@@ -94,10 +94,10 @@ function renameWithRetrySync(source: string, target: string): void {
 }
 
 export function writeStateFile(state: HookStateFile): void {
-  fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+  fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true, mode: 0o700 });
 
   const tmpPath = `${STATE_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, `${JSON.stringify(state, null, 2)}\n`);
+  fs.writeFileSync(tmpPath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
   try {
     renameWithRetrySync(tmpPath, STATE_FILE);
   } catch (error) {

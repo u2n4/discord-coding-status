@@ -29,6 +29,7 @@ export const cursorDesktopProvider: ToolProvider = {
         { bundleName: 'Cursor.app', bundleIdentifier: 'com.anysphere.cursor' },
         { bundleName: 'Cursor.app', bundleIdentifier: 'com.todesktop.230313mzl4w4u92' }
       ],
+      linuxExecutables: ['cursor'],
       windowsStartNames: ['Cursor']
     }
   },

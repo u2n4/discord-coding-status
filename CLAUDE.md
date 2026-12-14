@@ -67,9 +67,10 @@ excluded from selection so they can never blank a configured tool.
 - Startup: Scheduled Task `DiscordCodingStatus` (ONLOGON, hidden VBS, no console).
 - Logs: `%LOCALAPPDATA%/discord-coding-status/logs/`.
 
-Background cost: one persistent PowerShell answers the process census over
-stdin (no per-census spawn), and the foreground helper is an event hook
-(`SetWinEventHook`) compiled once, not a polling loop. Never put a command line
+Windows setup compiles the local C# sources once. Separate workers handle
+process snapshots over stdin and focus events via `SetWinEventHook`.
+PowerShell remains the fallback (`DISCORD_CODING_STATUS_WINDOWS_HELPER=0`).
+Never put a command line
 containing `discord-coding-status` and `daemon` in a filter that kills
 processes: setup now stops only node/bun running `cli.js daemon`.
 

@@ -46,8 +46,6 @@ export async function runSetupCommand(
     return false;
   }
 
-  const detections = context.getDetections();
-
   if (command === 'status' || command === 'startup-status') {
     await context.printStatus(args);
     return true;
@@ -59,6 +57,7 @@ export async function runSetupCommand(
     return true;
   }
 
+  const detections = context.getDetections();
   const dryRun = Boolean(args['dry-run'] || args.dry_run);
   const startNow = !Boolean(args['no-start'] || args.no_start);
   const selectedInstallers = context.installers.filter((installer) =>

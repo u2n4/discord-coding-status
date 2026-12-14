@@ -75,6 +75,14 @@ childProcess.execFileSync = function mockedExecFileSync(file, args, options) {
   const verbs = normalizedArgs.map((arg) => String(arg).toLowerCase());
 
   if (base === 'schtasks' || base === 'schtasks.exe') {
+    const state = process.env.MOCK_SCHTASKS_STATE;
+    if (state) {
+      if (!normalizedArgs.some(arg => /^DCS-Test-/.test(arg))) throw new Error('Expected an isolated task');
+      if (verbs.includes('/create')) fs.writeFileSync(state, 'registered');
+      if (verbs.includes('/delete')) fs.rmSync(state, { force: true });
+      if (verbs.includes('/query') && !fs.existsSync(state)) failWith('Task not found');
+      return '';
+    }
     if (verbs.includes('/create')) {
       failWith('Access is denied.');
     }
