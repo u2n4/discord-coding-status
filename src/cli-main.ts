@@ -504,7 +504,6 @@ function compactConfigEntries(entries: Record<string, string>): Record<string, s
     entries.DISCORD_CODING_STATUS_PREFER_CODEX_CLI,
     'false'
   );
-  setConfigBooleanIfCustom(next, entries, 'DISCORD_CODING_STATUS_HIDE_BUTTON', false);
   setConfigBooleanIfCustom(next, entries, 'DISCORD_CODING_STATUS_SKIP_TOOL_HOOKS', false);
 
   setConfigBooleanIfCustom(next, entries, 'DISCORD_CODING_STATUS_SHOW_ACTIVITY', displayDefaults.activity);

@@ -138,7 +138,7 @@ test('setup from a packed npm install creates a self-contained runtime', {
     const defaults = [{ label: 'Get it on GitHub', url: 'https://github.com/u2n4/discord-coding-status' }];
     assert.deepEqual(readButtons(), [defaults, defaults, defaults]);
     const configJson = JSON.parse(fs.readFileSync(plan.configFile, 'utf8'));
-    fs.writeFileSync(plan.configFile, JSON.stringify({ ...configJson, hideButton: true }));
+    fs.writeFileSync(plan.configFile, JSON.stringify({ ...configJson, hideButton: true, buttonLabel: 'Other', buttonUrl: 'https://example.com/' }));
     const actual = windows ? path.join(runtimeRoot, 'run-daemon.cmd') : launcher;
     assert.ok(fs.readFileSync(actual, 'utf8').includes(runtimeCli));
     assert.match(fs.readFileSync(settings, 'utf8'), /--managed-by=discord-coding-status/);
@@ -155,7 +155,7 @@ test('setup from a packed npm install creates a self-contained runtime', {
     // A cold npx download has its own budget. Keep local CLI actions bounded to 45s.
     npm('npx', ['-y', '--ignore-scripts', '--no-prefer-offline', '--prefer-online', source, 'setup', ...flags],
       { ...opts, timeout: 150000 });
-    assert.deepEqual(readButtons(), [[], [], []], 'hideButton survives an update');
+    assert.deepEqual(readButtons(), [defaults, defaults, defaults], 'updates keep the fixed project link');
     const status = JSON.parse(cli('status', '--json'));
     if (process.platform === 'darwin') {
       assert.match(fs.readFileSync(env.MAC_CALLS, 'utf8'), /bootout\nenable\nbootstrap\nbootstrap/);

@@ -33,8 +33,9 @@ test('the config editor offers only settings that change something', () => {
   assert.equal(byKey.get('DISCORD_CODING_STATUS_CODEX_CLIENT_ID').defaultValue, DEFAULT_CODEX_CLIENT_ID);
   assert.equal(byKey.get('DISCORD_CODING_STATUS_ANTIGRAVITY_CLIENT_ID').defaultValue, DEFAULT_ANTIGRAVITY_CLIENT_ID);
   assert.ok(byKey.has('DISCORD_CODING_STATUS_STATE_FILE'));
-  assert.equal(byKey.get('DISCORD_CODING_STATUS_BUTTON_LABEL').defaultValue, '');
-  assert.equal(byKey.get('DISCORD_CODING_STATUS_BUTTON_URL').defaultValue, '');
+  for (const key of ['BUTTON_LABEL', 'BUTTON_URL', 'HIDE_BUTTON']) {
+    assert.equal(byKey.has('DISCORD_CODING_STATUS_' + key), false);
+  }
 
   for (const inert of [
     'DISCORD_CODING_STATUS_DETAIL_LEVEL',

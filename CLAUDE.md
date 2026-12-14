@@ -15,8 +15,7 @@ N agents · <other models>          <- T3 Code only, Discord state, and only whe
                                       (omits the focused main thread shown on top; merges
                                       identical model IDs across providers; falls back to
                                       `N agents` when no other agent model is proven)
-[button]                           <- Get it on GitHub by default, hideButton turns it off. Override with
-                                      `buttonLabel` + `buttonUrl` (https, label <= 32);
+[button]                           <- fixed Get it on GitHub link to APP_REPOSITORY;
                                       Discord shows it to others only
 ```
 

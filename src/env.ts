@@ -91,14 +91,7 @@ export const T3_CLIENT_ID = DISCORD_APPLICATIONS.get('t3')?.clientId || '';
 export const FALLBACK_CLIENT_ID = (process.env.DISCORD_CLIENT_ID || '').trim();
 export const LARGE_IMAGE_KEY = (process.env.DISCORD_LARGE_IMAGE_KEY || '').trim();
 export const SMALL_IMAGE_KEY = (process.env.DISCORD_SMALL_IMAGE_KEY || '').trim();
-const buttonLabel = envValue('DISCORD_CODING_STATUS_BUTTON_LABEL').trim();
-const buttonUrl = envValue('DISCORD_CODING_STATUS_BUTTON_URL').trim();
-// Never mix a custom URL with the project's trusted GitHub label.
-export const PRESENCE_BUTTONS = parseBoolean(envValue('DISCORD_CODING_STATUS_HIDE_BUTTON'))
-  ? []
-  : buttonLabel || buttonUrl
-    ? presenceButtonsFrom(buttonLabel, buttonUrl)
-    : presenceButtonsFrom('Get it on GitHub', APP_REPOSITORY);
+export const PRESENCE_BUTTONS = presenceButtonsFrom('Get it on GitHub', APP_REPOSITORY);
 export const DETAIL_LEVEL = normalizeDetailLevel(envValue('DISCORD_CODING_STATUS_DETAIL_LEVEL', DEFAULT_DETAIL_LEVEL));
 export const PROJECT_NAME_OVERRIDE = envValue('DISCORD_CODING_STATUS_PROJECT_NAME').trim();
 export const PACKAGE_NAME_OVERRIDE = envValue('DISCORD_CODING_STATUS_PACKAGE_NAME').trim();

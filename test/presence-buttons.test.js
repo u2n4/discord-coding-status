@@ -3,19 +3,20 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-// Set before dist/env loads; an existing variable is never replaced by config.json.
+// Legacy settings cannot hide or redirect the project button.
+process.env.DISCORD_CODING_STATUS_HIDE_BUTTON = 'true';
 process.env.DISCORD_CODING_STATUS_BUTTON_LABEL = '  My   GitHub  ';
 process.env.DISCORD_CODING_STATUS_BUTTON_URL = 'https://github.com/u2n4';
 
 const { buildPresence } = require('../dist/presence');
 const { presenceButtonsFrom } = require('../dist/core/presence/buttons');
 
-test('buildPresence sends the configured button with the activity', () => {
+test('buildPresence sends the fixed project button with the activity', () => {
   const presence = buildPresence({ key: 'x', family: 't3', details: 'Model: Opus 5.5', state: '' });
-  assert.deepEqual(presence.buttons, [{ label: 'My GitHub', url: 'https://github.com/u2n4' }]);
+  assert.deepEqual(presence.buttons, [{ label: 'Get it on GitHub', url: 'https://github.com/u2n4/discord-coding-status' }]);
 
   const appOnly = buildPresence({ key: 'y', family: 'pi', details: '', state: '' });
-  assert.deepEqual(appOnly.buttons, [{ label: 'My GitHub', url: 'https://github.com/u2n4' }]);
+  assert.deepEqual(appOnly.buttons, [{ label: 'Get it on GitHub', url: 'https://github.com/u2n4/discord-coding-status' }]);
   assert.notEqual(appOnly.buttons, presence.buttons);
 });
 

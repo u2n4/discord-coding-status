@@ -20,7 +20,7 @@ npx.cmd -y --ignore-scripts --no-prefer-offline --prefer-online @u2n4/discord-co
 npx -y --ignore-scripts --no-prefer-offline --prefer-online @u2n4/discord-coding-status@latest setup
 ```
 
-By default, people viewing your Discord activity see **Get it on GitHub** linking to [this project](https://github.com/u2n4/discord-coding-status). Discord hides the button on your own activity. Set `"hideButton": true` in your [configuration](#configuration) to turn it off.
+Every activity includes **Get it on GitHub**, a fixed link to [this project](https://github.com/u2n4/discord-coding-status). Only other people can see the button. Earlier custom button settings no longer change it. You control who sees your activity in Discord’s Activity Privacy settings.
 
 <p align="center">
   <a href="https://github.com/u2n4/discord-coding-status/actions/workflows/ci.yml"><img src="https://github.com/u2n4/discord-coding-status/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -200,8 +200,6 @@ from). Built-in applications are included for every tool. To use your own, creat
 | --- | --- | --- |
 | `codexClientId`, `claudeClientId`, `antigravityClientId`, `cursorClientId`, `grokClientId`, `museClientId`, `opencodeClientId`, `piClientId`, `t3ClientId` | built in | The Discord application shown for that tool. |
 | `t3ImageKey` | T3's public 512px icon URL | Replaces the large image. Leave it unset to use the built-in URL. |
-| `hideButton` | `false` | Set to `true` to hide the button, including a custom one. |
-| `buttonLabel`, `buttonUrl` | Get it on GitHub | Override the default button with a custom pair, e.g. `"GitHub"` and `"https://github.com/<you>"`. Both are needed; the label is cut to 32 characters and only `https` URLs are sent. Discord shows it to other people, not on your own profile. |
 | `stateFile` | `~/discord-coding-status/states.json` | Where hook sessions are stored. |
 
 Or run `npx @u2n4/discord-coding-status config`: it asks for each value, showing the built-in one. Enter keeps a
@@ -269,7 +267,7 @@ keep their previous file as a `.bak` copy; Grok Code's hooks live in a file of t
 
 ## Privacy
 
-- Discord receives the tool's name, the model line and any enabled link button through Discord Desktop on your own computer.
+- Discord receives the tool's name, the model line and the project link through Discord Desktop on your own computer.
   For T3 Code it can also receive `N agents` when 3 or more agents are working, and T3's public icon URL.
 - Prompts, replies, files, folder names, branches, accounts and quotas are never sent to Discord.
 - T3 Code's model and agent count are read locally from `~/.t3/userdata/statev2.sqlite` and the model
