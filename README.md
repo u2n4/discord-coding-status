@@ -64,6 +64,7 @@ token, server or account to set up.
 - [How it chooses what to show](#how-it-chooses-what-to-show)
 - [Check that it works](#check-that-it-works)
 - [Configuration](#configuration)
+- [Hide games with Vencord](#hide-games-with-vencord)
 - [Troubleshooting](#troubleshooting)
 - [Update](#update)
 - [Uninstall](#uninstall)
@@ -212,6 +213,22 @@ Or run `npx @u2n4/discord-coding-status config`: it asks for each value, showing
 value, `-` clears your override.
 
 After editing the file, run the [install command](#install) again to restart the background program with your new settings.
+
+## Hide games with Vencord
+
+If you already use Vencord on Discord Desktop, you can hide games while keeping your coding status visible. This optional setup uses Vencord's **IgnoreActivities** plugin.
+
+1. Open **User Settings → Vencord → Plugins**, enable **IgnoreActivities**, then open its settings.
+2. Set **List Mode** to **Whitelist**. Add the following default coding app IDs to **Filter List**, separated by commas. Keep any IDs you already want to show. If you use a custom Discord application, include its client ID too.
+
+   ```text
+   1521213655092428923, 1517375602662051900, 1538957549364322404, 1538957711503396986, 1539161996715495445, 1539572948904575087, 1564448755250372688, 1558457305995939962, 1573496986676502709
+   ```
+
+3. Turn on **Ignore Playing**. To hide competitive game activities too, enable **Ignore Competing**. Leave listening, watching and streaming filters off to keep those activities visible.
+4. Keep Discord's activity sharing enabled. Reload Discord if prompted, then open a coding tool with a game running and check your profile.
+
+**Ignore Playing** also hides other apps that use Playing, including some editors. Add their application IDs to the whitelist to keep them visible. To hide just one game, leave **Ignore Playing** off and use the plugin's option under **Registered Games**. Some games use a separate Rich Presence ID.
 
 ## Troubleshooting
 
