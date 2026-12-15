@@ -9,8 +9,8 @@ Discord shows ONLY:
 
 ```text
 Playing <App>                      <- Discord application identity per tool
-Model: <app label> [(Effort)]      <- details line, or absent when model is unknown;
-                                      Effort shown ONLY for XHigh, Max, or Ultracode
+Model: <app label> [(Effort · Speed)]      <- details line, or absent when model is unknown;
+                                      Show high tiers and explicit speed modes only
 N agents · <other models>          <- T3 Code only, Discord state, and only when N >= 3
                                       (omits the focused main thread shown on top; merges
                                       identical model IDs across providers; falls back to
@@ -22,8 +22,9 @@ N agents · <other models>          <- T3 Code only, Discord state, and only whe
 Never sent: `startTimestamp`, activity, status, project, branch, package,
 quota, context, lower efforts (`none`/`minimal`/`low`/`medium`/`high`/`ultrathink`),
 emoji, session counts. The T3 agent line above is the only count, and it stays
-hidden below 3. Only the three highest reasoning tiers (`XHigh`, `Max`,
-`Ultracode`) appear in parentheses after the model label (`src/core/presence/effort.ts`).
+hidden below 3. Show XHigh, Max, Ultra, Persistent and Ultracode with explicit
+Fast or Ultra Fast selections. Hide default speeds and Cyber Access. Keep speed
+independent of reasoning effort and include it in T3 draft and snapshot cache keys.
 `SHOW_*`, detail levels, and activity styles in config are inert. The model is
 resolved from evidence (never guessed), then shown the way the tool itself
 writes it (since 2026-11-03): `src/providers/model-label.ts` maps a resolved id

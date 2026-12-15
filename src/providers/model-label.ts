@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { getCodexHomeDirectory } from './codex/model';
 import { getGrokHomeDirectory } from './grok/model';
 import { lookupT3ModelName, resetT3ModelCacheForTests } from './t3/model';
-import { displayEffortLabel, type VisibleEffortLabel } from '../core/presence/effort';
+import { displayEffortLabel, speedLabel, type VisibleEffortLabel, type SpeedLabel } from '../core/presence/effort';
 
 export { displayEffortLabel, type VisibleEffortLabel };
 
@@ -19,7 +19,7 @@ export { displayEffortLabel, type VisibleEffortLabel };
 const CLAUDE_ID = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-[a-z0-9@-]+)?(?:\[[^\]]*\])?$/i;
 const GEMINI_ID = /^gemini-(\d+(?:\.\d+)?)-([a-z]+)(?:-[a-z0-9@.-]+)?$/i;
 const GPT_OSS_ID = /^gpt-oss-(\d+b)(?:-[a-z]+)?$/i;
-const EFFORT_ATOM = '(?:minimal|low|medium|high|extra\\s*high|extra|max|xhigh|x-high|thinking|ultra|ultracode|ultrathink)';
+const EFFORT_ATOM = '(?:minimal|low|medium|high|extra\\s*high|extra|max|xhigh|x-high|thinking|persistent|ultra|ultracode|ultrathink)';
 const EFFORT_SUFFIX = new RegExp(`\\s*\\(${EFFORT_ATOM}(?:\\s*[·•,+/|]\\s*${EFFORT_ATOM})?\\)\\s*$`, 'i');
 const PAREN_EFFORT = /\(([^()]{1,36})\)\s*$/;
 const MUSE_ID = /^(?:meta\.)?muse-([a-z]+)-(\d+(?:\.\d+)?)(?:-[a-z]+)?$/i;
@@ -48,7 +48,8 @@ export function extractEffortFromModelLabel(value: unknown): string | null {
 export function formatModelWithEffort(
   surface: string | ModelLabelSurface | undefined,
   model: string,
-  effort?: string | null
+  effort?: string | null,
+  speed?: SpeedLabel | null
 ): string {
   const rawLabel = displayModelLabel(surface, model);
   if (!rawLabel) {
@@ -60,7 +61,12 @@ export function formatModelWithEffort(
   const base = embedded && EFFORT_SUFFIX.test(rawLabel)
     ? rawLabel.replace(EFFORT_SUFFIX, '').trim()
     : rawLabel;
-  return visible ? `${base} (${visible})` : base;
+  // Some providers expose speed as their selected variant instead of a separate tier.
+  if (speed === undefined && effort) speed = speedLabel(effort);
+  const labels: string[] = visible ? [visible] : [];
+  if (speed === 'Fast' && !/\bfast\)?$/i.test(base)) labels.push(speed);
+  if (speed === 'Ultra Fast' && !/\bultra[ _-]?fast\)?$/i.test(base)) labels.push(speed);
+  return labels.length ? `${base} (${labels.join(' · ')})` : base;
 }
 
 export interface ModelLabelSurface {

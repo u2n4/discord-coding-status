@@ -102,7 +102,8 @@ function liveProcessInfo(overrides = {}) {
 // 1. Core effort whitelist & model formatting rules
 // ---------------------------------------------------------------------------
 
-test('displayEffortLabel shows only XHigh, Max, and Ultracode and hides all other tiers', () => {
+test('displayEffortLabel recognizes upper reasoning tiers and hides default and unknown tiers', () => {
+  assert.equal(displayEffortLabel('PERSISTENT'), 'Persistent');
   for (const input of ['ultracode', 'ULTRACODE', 'ultra-code', 'ultra_code', 'Ultra Code']) {
     assert.equal(displayEffortLabel(input), 'Ultracode', `expected Ultracode for ${input}`);
   }
@@ -136,6 +137,13 @@ test('displayEffortLabel shows only XHigh, Max, and Ultracode and hides all othe
 });
 
 test('formatModelWithEffort avoids double parentheses, respects explicit overrides, and never mistags -max models', () => {
+  assert.equal(formatModelWithEffort('t3', 'Astra (Persistent)', 'persistent', 'Fast'), 'Astra (Persistent · Fast)');
+  assert.equal(formatModelWithEffort('t3', 'Astra', 'high', 'arbitrary text'), 'Astra');
+  assert.equal(formatModelWithEffort('opencode', 'Example', 'ultra-fast'), 'Example (Ultra Fast)');
+  assert.equal(formatModelWithEffort('opencode', 'Example Ultra Fast', 'ultra-fast'), 'Example Ultra Fast');
+  assert.equal(parseCodexGlobalState(JSON.stringify({ 'electron-persisted-atom-state': {
+    'composer-recent-model-configurations-v1': [{ model: 'gpt-6.3-astra', serviceTier: 'priority' }]
+  } })).speed, 'Fast');
   // Never mislabel model slugs that contain "-max" as effort Max.
   assert.equal(extractEffortFromModelLabel('gpt-5.1-codex-max'), null);
   assert.equal(formatModelWithEffort('codex', 'gpt-5.1-codex-max'), 'GPT-5.1-Codex-Max');
@@ -216,6 +224,22 @@ test('T3 Code shows XHigh, Max, and Ultracode from SQLite options, hides lower t
       details: '',
       state: 'T3 Code'
     };
+
+    for (const [reasoningEffort, serviceTier, suffix] of [
+      ['persistent', 'priority', ' (Persistent · Fast)'],
+      ['ultra', 'ultra_fast', ' (Ultra · Ultra Fast)'],
+      ['medium', 'priority', ' (Fast)'],
+      ['high', 'default', ''],
+      ['persistent', 'default', ' (Persistent)'],
+      ['low', 'unrecognized', '']
+    ]) {
+      setThread({ instanceId: 'codex', model: 'gpt-6.2-sol', options: [
+        { id: 'reasoningEffort', value: reasoningEffort },
+        { id: 'serviceTier', value: serviceTier },
+        { id: 'cyberAccessProgram', value: 'standard' }
+      ] }, '2026-11-27T01:00:00.000Z');
+      assert.equal((await enrichToolForPresence(t3Tool)).details, 'Model: GPT-6.2 Sol' + suffix);
+    }
 
     // Antigravity thought_level = xhigh
     setThread({ instanceId: 'antigravity', model: 'gemini-4-neon', options: [{ id: 'thought_level', value: 'xhigh' }] }, '2026-11-27T01:00:00.000Z');
@@ -357,6 +381,10 @@ test('T3 Code shows XHigh, Max, and Ultracode from SQLite options, hides lower t
     enriched = await enrichToolForPresence(t3Tool);
     assert.equal(enriched.details, 'Model: Opus 5.5 (Max · Ultracode)');
 
+    writeDraft({ effort: 'max', ultracode: true, fastMode: true }, 5000);
+    assert.equal((await enrichToolForPresence(t3Tool)).details, 'Model: Opus 5.5 (Max · Ultracode · Fast)');
+    writeDraft({ effort: 'max', ultracode: true, fastMode: false }, 6000);
+    assert.equal((await enrichToolForPresence(t3Tool)).details, 'Model: Opus 5.5 (Max · Ultracode)');
     writeDraft({ effort: 'medium', ultracode: false }, 8000);
     enriched = await enrichToolForPresence(t3Tool);
     assert.equal(enriched.details, 'Model: Opus 5.5');
@@ -393,6 +421,13 @@ test('Codex CLI shows XHigh/Max from config.toml and CLI flags and hides lower e
 
   let enriched = await enrichToolForPresence(codexProcessTool('codex'));
   assert.equal(enriched.details, 'Model: GPT-6.2 Sol (XHigh)');
+
+  assert.equal((await enrichToolForPresence(codexProcessTool('codex -c service_tier=priority'))).details,
+    'Model: GPT-6.2 Sol (XHigh · Fast)');
+  writeText(configPath, 'model = "gpt-6.2-sol"\nmodel_reasoning_effort = "persistent"\nservice_tier = "fast"\n');
+  bumpMtime(configPath, 2000);
+  assert.equal((await enrichToolForPresence(codexProcessTool('codex'))).details, 'Model: GPT-6.2 Sol (Persistent · Fast)');
+  assert.equal((await enrichToolForPresence(codexProcessTool('codex -c service_tier=default'))).details, 'Model: GPT-6.2 Sol (Persistent)');
 
   // Direct parser check for -c model_reasoning_effort=...
   const parsed = parseCodexCommandLine('codex --model gpt-6.2-sol -c model_reasoning_effort=max');
@@ -433,6 +468,12 @@ test('Codex CLI hook reads rollout effort and collaboration_mode effort', async 
   let stored = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   assert.equal(stored.sessions[threadA].model, 'gpt-6.2-sol');
   assert.equal(stored.sessions[threadA].effort, 'xhigh');
+
+  const { readCodexTurnMetadata } = require('../dist/state-store');
+  writeText(rolloutA, JSON.stringify({ type: 'turn_context', payload: {
+    model: 'gpt-6.3-astra', effort: 'persistent', service_tier: 'priority'
+  } }) + '\n');
+  assert.equal(readCodexTurnMetadata(rolloutA).speed, 'Fast');
 
   // Collaboration mode fallback when top-level effort is omitted
   const threadB = '22222222-2222-4222-8222-222222222222';
@@ -656,6 +697,9 @@ test('Claude Code CLI hook, CLI flags, and settings.json effortLevel format visi
   enriched = await enrichToolForPresence(claudeCliTool());
   assert.equal(enriched.details, 'Model: Opus 5.5 (XHigh)');
 
+  writeJson(settingsFile, { effortLevel: 'max', fastMode: true });
+  bumpMtime(settingsFile, 4000);
+  assert.equal((await enrichToolForPresence(claudeCliTool())).details, 'Model: Opus 5.5 (Max · Fast)');
   writeJson(settingsFile, { effortLevel: 'high' });
   bumpMtime(settingsFile, 6000);
   enriched = await enrichToolForPresence(claudeCliTool());
@@ -884,6 +928,7 @@ test('Cursor reads effort parameter from state.vscdb and ignores maxMode context
     ]
   });
 
+  assert.equal(parseCursorApplicationUserSelection(makePayload([{ id: 'speed', value: 'ultra-fast' }])).speed, 'Ultra Fast');
   // Direct parser assertions including maxMode isolation
   assert.deepEqual(
     parseCursorApplicationUserSelection(makePayload([{ id: 'effort', value: 'high' }, { id: 'maxMode', value: true }])),

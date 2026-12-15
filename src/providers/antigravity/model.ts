@@ -25,7 +25,7 @@ export function extractAntigravityEffort(raw: unknown): string | null {
   if (paren?.[1]?.trim()) {
     return paren[1].trim();
   }
-  const slug = trimmed.match(/-(ultracode|xhigh)(?:-(?:fast|thinking))?$/i);
+  const slug = trimmed.match(/-(ultracode|xhigh|persistent)(?:-(?:fast|thinking))?$/i);
   return slug?.[1] ? slug[1].toLowerCase() : null;
 }
 

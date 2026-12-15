@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { linuxConfigHome } from '../../core/runtime/xdg';
-import { mergeEffortWithUltracode } from '../../core/presence/effort';
+import { mergeEffortWithUltracode, selectionSpeed, type SpeedLabel } from '../../core/presence/effort';
 
 // T3 Code keeps the thread the user is looking at in ~/.t3/userdata/statev2.sqlite
 // (orchestration_v2_projection_threads.payload_json modelSelection + lastVisitedAt)
@@ -23,7 +23,7 @@ export const T3_VISIBLE_AGENT_MINIMUM = 3;
 
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,120}$/;
 const WORKING_STATUSES = ['pending', 'preparing', 'queued', 'starting', 'running'] as const;
-const EFFORT_SUFFIX = /\s*\((?:minimal|low|medium|high|xhigh|extra high|max|thinking)\)\s*$/i;
+const EFFORT_SUFFIX = /\s*\((?:minimal|low|medium|high|xhigh|extra high|max|ultra|persistent|thinking)\)\s*$/i;
 
 export interface T3WorkingAgent {
   model: string | null;
@@ -34,6 +34,7 @@ export interface T3WorkingAgent {
 export interface T3PresenceSnapshot {
   model: string | null;
   effort?: string | null;
+  speed?: SpeedLabel;
   instanceId: string | null;
   workingAgents: number;
   workingAgentModels?: T3WorkingAgent[];
@@ -257,7 +258,9 @@ function focusSql(filter: string): string {
     SELECT t.thread_id, b.visited, b.seen_ms,
       json_extract(t.payload_json, '$.modelSelection.model') AS model,
       json_extract(t.payload_json, '$.modelSelection.instanceId') AS instance_id,
-      json_extract(t.payload_json, '$.modelSelection.options') AS options_json,
+      coalesce(json_extract(t.payload_json, '$.modelSelection.options'),
+        json_object('serviceTier', json_extract(t.payload_json, '$.modelSelection.serviceTier'),
+                    'fastMode', json_type(t.payload_json, '$.modelSelection.fastMode'))) AS options_json,
       json_extract(t.payload_json, '$.modelSelection.effort') AS direct_effort,
       json_extract(t.payload_json, '$.modelSelection.reasoningEffort') AS direct_reasoning_effort,
       json_extract(t.payload_json, '$.modelSelection.ultracode') AS direct_ultracode
@@ -574,7 +577,7 @@ const T3_EFFORT_OPTION_IDS = new Set([
   'variant'
 ]);
 
-export function extractT3OptionEffort(options: unknown, fallbackRecord?: Record<string, unknown> | null): string | null {
+function selectionOptions(options: unknown, fallbackRecord?: Record<string, unknown> | null) {
   let parsed = options;
   if (typeof parsed === 'string' && parsed.trim()) {
     try {
@@ -617,7 +620,12 @@ export function extractT3OptionEffort(options: unknown, fallbackRecord?: Record<
       effort = asText(fallbackRecord.effort) || asText(fallbackRecord.reasoningEffort);
     }
   }
-  return mergeEffortWithUltracode(effort, hasUltracode);
+  const speed = selectionSpeed(parsed);
+  return { effort: mergeEffortWithUltracode(effort, hasUltracode), speed };
+}
+
+export function extractT3OptionEffort(options: unknown, fallbackRecord?: Record<string, unknown> | null): string | null {
+  return selectionOptions(options, fallbackRecord).effort;
 }
 
 function readSnapshot(db: Reader, previous: T3DatabaseSnapshot | null): T3DatabaseSnapshot {
@@ -628,13 +636,13 @@ function readSnapshot(db: Reader, previous: T3DatabaseSnapshot | null): T3Databa
     ? undefined : seenRow;
   const model = asModelId(row?.model);
   const instanceId = asText(row?.instance_id);
-  const effort = model
-    ? extractT3OptionEffort(row?.options_json, {
+  const { effort, speed } = model
+    ? selectionOptions(row?.options_json, {
       effort: row?.direct_effort,
       reasoningEffort: row?.direct_reasoning_effort,
       ultracode: row?.direct_ultracode
     })
-    : null;
+    : { effort: null, speed: null };
   // Matching selections still do not prove which thread owns a draft.
   const focusedThreadId = rows.length === 1 ? asText(row?.thread_id) : null;
   const seenAtMs = typeof seenRow?.seen_ms === 'number' ? Math.round(seenRow.seen_ms) : NaN;
@@ -668,6 +676,7 @@ function readSnapshot(db: Reader, previous: T3DatabaseSnapshot | null): T3Databa
   return {
     model,
     effort,
+    ...(speed ? { speed } : {}),
     instanceId,
     workingAgents: workingAgentModels.length,
     ...(workingAgentModels.length > 0 ? { workingAgentModels } : {}),
@@ -727,6 +736,7 @@ const MAX_LOG_BYTES = 16 * 1024 * 1024;
 export interface T3Selection {
   model: string;
   effort?: string | null;
+  speed?: SpeedLabel;
   instanceId: string;
 }
 
@@ -960,10 +970,11 @@ function selectionFrom(value: unknown, fallbackInstance: string): T3Selection | 
   if (!model) {
     return null;
   }
-  const effort = extractT3OptionEffort(record.options, record);
+  const { effort, speed } = selectionOptions(record.options ?? record, record);
   return {
     model,
     ...(effort ? { effort } : {}),
+    ...(speed ? { speed } : {}),
     instanceId: asText(record.instanceId) || fallbackInstance
   };
 }
@@ -1107,7 +1118,7 @@ export function readT3Drafts(): T3Drafts {
 }
 
 function selectionKey(selection: T3Selection | null): string {
-  return selection ? `${selection.instanceId}\t${selection.model}\t${selection.effort || ''}` : '';
+  return selection ? `${selection.instanceId}\t${selection.model}\t${selection.effort || ''}\t${selection.speed || ''}` : '';
 }
 
 // The draft whose model just changed, or that just appeared, is the one on
@@ -1181,17 +1192,19 @@ export function readT3Presence(): T3PresenceSnapshot | null {
 
   const model = selection ? selection.model : database?.model ?? null;
   const effort = selection ? (selection.effort ?? null) : (database?.effort ?? null);
+  const speed = selection ? selection.speed : database?.speed;
   const instanceId = selection ? selection.instanceId : database?.instanceId ?? null;
   const workingAgents = database?.workingAgents ?? 0;
   const workingAgentModels = database?.workingAgentModels;
   const agentsKey = workingAgentModels?.map((agent) => `${agent.isFocused ? '*' : ''}${agent.instanceId || ''}:${agent.model || ''}`).join(',') || '';
-  const cacheKey = `${source}\t${model}\t${effort || ''}\t${instanceId}\t${workingAgents}\t${agentsKey}`;
+  const cacheKey = `${source}\t${model}\t${effort || ''}\t${speed || ''}\t${instanceId}\t${workingAgents}\t${agentsKey}`;
   if (presenceCache && presenceCache.key === cacheKey) {
     return presenceCache.snapshot;
   }
   const snapshot: T3PresenceSnapshot = {
     model,
     ...(effort ? { effort } : {}),
+    ...(speed ? { speed } : {}),
     instanceId,
     workingAgents,
     ...(workingAgentModels && workingAgentModels.length > 0 ? { workingAgentModels } : {})

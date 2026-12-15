@@ -38,7 +38,7 @@ import {
 import { discordApplicationForTool } from './providers/discord';
 import { readMuseExecModelForProcess, readMuseSettingsEffort, readMuseTuiModelForProcess } from './providers/muse/model';
 import { parseCodexCommandLine, readCodexConfiguredModel, readCodexDesktopModel } from './providers/codex/model';
-import { readClaudeSettingsEffort, readLiveClaudeTranscriptMetadata } from './claude-hooks';
+import { readClaudeDisplaySettings, readLiveClaudeTranscriptMetadata } from './claude-hooks';
 import { readGrokProcessModel, readGrokSessionSummaryModel } from './providers/grok/model';
 import { readOpenCodeModel } from './providers/opencode/model';
 import { readCursorModel } from './providers/cursor/model';
@@ -50,7 +50,7 @@ import {
 } from './providers/antigravity/model';
 import { ensureAntigravityLiveLabels } from './providers/antigravity/live-labels';
 import { displayModelLabel, formatModelWithEffort } from './providers/model-label';
-import { mergeEffortWithUltracode } from './core/presence/effort';
+import { mergeEffortWithUltracode, type SpeedLabel } from './core/presence/effort';
 import { readT3Presence, T3_VISIBLE_AGENT_MINIMUM } from './providers/t3/model';
 import type { T3WorkingAgent } from './providers/t3/model';
 import { DEFAULT_T3_IMAGE_KEY, DEFAULT_T3_NIGHTLY_IMAGE_KEY } from './providers/t3/provider';
@@ -738,12 +738,12 @@ export async function enrichToolForPresence(tool: ActiveTool | null): Promise<Ac
 
   // Minimal display contract: the Discord application identity already shows
   // the tool name ("Playing Codex"), and the published line is the model
-  // (plus "(XHigh)", "(Max)", or "(Ultracode)" when one of those three high
-  // reasoning tiers is active). T3 Code also sends `N agents · <models>` as
+  // with verified high effort and speed labels. T3 Code also sends `N agents · <models>` as
   // state when at least three agents are working. No activity, project, branch,
   // quota, context, package, emoji, or timestamps are ever sent.
   let model = modelTextForPresence(tool);
   let effort = effortTextForPresence(tool);
+  let speed: SpeedLabel | null | undefined;
   let labelSurface: ModelLabelSurface | ActiveTool = tool;
   let state = '';
   const updatedAtMs = coerceStateTimestamp(tool.updatedAt) || 0;
@@ -778,8 +778,10 @@ export async function enrichToolForPresence(tool: ActiveTool | null): Promise<Ac
     if (!effort && tool.processInfo) {
       effort = parseClaudeCommandLineEffort(tool.processInfo.commandLine || tool.processInfo.line);
     }
-    if (!effort && model) {
-      effort = readClaudeSettingsEffort();
+    if (model) {
+      const settings = readClaudeDisplaySettings();
+      if (!effort) effort = settings?.effort ?? null;
+      if (settings?.fast) speed = 'Fast';
     }
   } else if (tool.family === 'codex') {
     if (tool.providerId === 'codexApp') {
@@ -788,6 +790,7 @@ export async function enrichToolForPresence(tool: ActiveTool | null): Promise<Ac
         if (!model) {
           model = truncatePresenceText(desktop.model);
         }
+        if (model === desktop.model) speed = desktop.speed;
         if (!effort && desktop.effort) {
           effort = desktop.effort;
         }
@@ -807,6 +810,8 @@ export async function enrichToolForPresence(tool: ActiveTool | null): Promise<Ac
         if (configured?.model && (!model || (updatedAtMs > 0 && configured.mtimeMs > updatedAtMs))) {
           model = truncatePresenceText(configured.model);
         }
+        if (live?.speed !== undefined && live.model === model) speed = live.speed;
+        else if (model === configured?.model) speed = configured?.speed;
         if (configured?.effort && (!effort || (updatedAtMs > 0 && (configured.effortChangedAtMs || 0) > updatedAtMs))) {
           effort = configured.effort;
         }
@@ -816,6 +821,7 @@ export async function enrichToolForPresence(tool: ActiveTool | null): Promise<Ac
         // overrides whatever config.toml says; a change seen in config.toml
         // after the process started is a /model or /effort switch inside it.
         const flagged = parseCodexCommandLine(tool.processInfo?.commandLine || tool.processInfo?.line);
+        speed = flagged.speed !== undefined ? flagged.speed : configured?.speed;
         const startedAtMs = tool.processInfo?.createdAtMs || 0;
         if (!model) {
           const configChangedSinceStart = Boolean(configured?.model && startedAtMs > 0 && configured.observedChangeAtMs > startedAtMs);
@@ -886,6 +892,7 @@ export async function enrichToolForPresence(tool: ActiveTool | null): Promise<Ac
     if (!model && cur?.model) {
       model = cur.model;
     }
+    if (model === cur?.model) speed = cur?.speed;
     if (!effort && cur?.effort) {
       effort = cur.effort;
     }
@@ -918,6 +925,7 @@ export async function enrichToolForPresence(tool: ActiveTool | null): Promise<Ac
     if (snapshot?.model) {
       model = truncatePresenceText(snapshot.model);
       effort = snapshot.effort ?? null;
+      speed = snapshot.speed;
       labelSurface = { family: 't3', providerId: snapshot.instanceId || undefined };
     }
     if (snapshot && snapshot.workingAgents >= T3_VISIBLE_AGENT_MINIMUM) {
@@ -925,7 +933,7 @@ export async function enrichToolForPresence(tool: ActiveTool | null): Promise<Ac
     }
   }
 
-  const formatted = model ? formatModelWithEffort(labelSurface, model, effort) : '';
+  const formatted = model ? formatModelWithEffort(labelSurface, model, effort, speed) : '';
   return {
     ...tool,
     details: formatted ? truncatePresenceText(`Model: ${formatted}`) : '',

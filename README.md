@@ -41,8 +41,10 @@ Playing Codex
 Model: GPT-6.1 Sol
 ```
 
-The activity shows the tool’s name and the model as the tool displays it (with `(XHigh)`, `(Max)`, or `(Ultracode)` appended only when one of those three highest
-effort levels is selected — lower levels stay hidden). No prompts, files, project names, branches,
+The activity shows the tool and model name. High reasoning tiers (XHigh, Max, Ultra, Persistent)
+and Ultracode appear next to the model. When a provider reports Fast or Ultra Fast, the same line
+shows the speed, for example `GPT-6.3 Astra (Persistent · Fast)`. Lower efforts and standard speed stay hidden.
+No prompts, files, project names, branches,
 quotas or timers. T3 Code adds one extra line — `3 agents · <models>` — while 3 or more agents are working
 (falling back to `3 agents` if no model is proven). Fewer than 3, and the line stays off.
 

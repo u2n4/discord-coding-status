@@ -3,7 +3,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { cursorStateDbPath } from './quota';
-import { mergeEffortWithUltracode } from '../../core/presence/effort';
+import { mergeEffortWithUltracode, type SpeedLabel, selectionSpeed } from '../../core/presence/effort';
 
 // Cursor keeps its settings in User/globalStorage/state.vscdb (SQLite). The
 // applicationUser blob holds both the Agent chat pick
@@ -18,6 +18,7 @@ const APPLICATION_USER_KEY = 'src.vs.platform.reactivestorage.browser.reactiveSt
 export interface CursorModel {
   model: string;
   effort?: string | null;
+  speed?: SpeedLabel;
   filePath: string;
   mtimeMs: number;
 }
@@ -48,6 +49,7 @@ export function getCursorStateDatabase(): string {
 export interface CursorParsedSelection {
   model: string;
   effort: string | null;
+  speed?: SpeedLabel;
 }
 
 export function parseCursorApplicationUserSelection(json: unknown): CursorParsedSelection | null {
@@ -98,7 +100,8 @@ export function parseCursorApplicationUserSelection(json: unknown): CursorParsed
   if (!effort && /(?:^|-)xhigh(?:$|-fast$)/i.test(id)) {
     effort = 'xhigh';
   }
-  return { model, effort: mergeEffortWithUltracode(effort, hasUltracode) };
+  const speed = selected?.modelId === id ? selectionSpeed(parameters) : null;
+  return { model, effort: mergeEffortWithUltracode(effort, hasUltracode), ...(speed ? { speed } : {}) };
 }
 
 export function parseCursorApplicationUser(json: unknown): string | null {
@@ -152,6 +155,7 @@ export function readCursorModel(): CursorModel | null {
     ? {
       model: cache.selection.model,
       effort: cache.selection.effort,
+      ...(cache.selection.speed ? { speed: cache.selection.speed } : {}),
       filePath,
       mtimeMs: Date.now()
     }

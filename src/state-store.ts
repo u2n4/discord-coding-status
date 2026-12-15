@@ -1,3 +1,4 @@
+import { selectionSpeed, type SpeedLabel } from './core/presence/effort';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
@@ -368,7 +369,13 @@ function* codexTailLines(fd: number, size: number): Generator<string> {
   }
 }
 
-export function readCodexTurnMetadata(transcriptPath: string | null): { model: string | null; effort: string | null } {
+interface CodexTurnMetadata {
+  model: string | null;
+  effort: string | null;
+  speed?: SpeedLabel | null;
+}
+
+export function readCodexTurnMetadata(transcriptPath: string | null): CodexTurnMetadata {
   const unavailable = { model: null, effort: null };
   if (!transcriptPath) {
     return unavailable;
@@ -401,6 +408,8 @@ export function readCodexTurnMetadata(transcriptPath: string | null): { model: s
         const collabSettings = asRecord(collab?.settings);
         return {
           model: extractString(payload.model) ?? extractString(collabSettings?.model),
+          ...(('service_tier' in payload || 'serviceTier' in payload)
+            ? { speed: selectionSpeed({ serviceTier: payload.service_tier ?? payload.serviceTier }) } : {}),
           effort: extractString(
             payload.effort
               ?? payload.reasoning_effort
@@ -430,7 +439,7 @@ export function readCodexTurnMetadata(transcriptPath: string | null): { model: s
   return unavailable;
 }
 
-const liveCodexTurnCache = new Map<string, { mtimeMs: number; size: number; metadata: { model: string | null; effort: string | null } }>();
+const liveCodexTurnCache = new Map<string, { mtimeMs: number; size: number; metadata: CodexTurnMetadata }>();
 const LIVE_CODEX_TURN_CACHE_LIMIT = 16;
 
 /**
@@ -442,7 +451,7 @@ const LIVE_CODEX_TURN_CACHE_LIMIT = 16;
 export function readLiveCodexTurnMetadata(
   transcriptPath: string | null | undefined,
   sinceMs: number
-): { model: string | null; effort: string | null } | null {
+): CodexTurnMetadata | null {
   if (typeof transcriptPath !== 'string' || !transcriptPath.trim()) {
     return null;
   }

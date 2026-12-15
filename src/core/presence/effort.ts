@@ -3,6 +3,7 @@
 export type VisibleEffortLabel =
   | 'XHigh'
   | 'Max'
+  | 'Persistent'
   | 'Ultra'
   | 'Ultracode'
   | 'XHigh · Ultracode'
@@ -34,13 +35,14 @@ function normalizeToken(value: string): string {
     .replace(/\s+/g, ' ');
 }
 
-function classifySingleEffort(normalized: string): BaseVisibleEffort | 'Ultra' | 'Ultracode' | 'hidden' | null {
+function classifySingleEffort(normalized: string): BaseVisibleEffort | 'Persistent' | 'Ultra' | 'Ultracode' | 'hidden' | null {
   if (!normalized) {
     return null;
   }
   if (normalized === 'ultracode' || normalized === 'ultra code') {
     return 'Ultracode';
   }
+  if (normalized === 'persistent') return 'Persistent';
   if (normalized === 'ultra') {
     return 'Ultra';
   }
@@ -56,7 +58,39 @@ function classifySingleEffort(normalized: string): BaseVisibleEffort | 'Ultra' |
   return null;
 }
 
-// Only the highest reasoning tiers appear in Discord (XHigh, Max, Ultra,
+export type SpeedLabel = 'Fast' | 'Ultra Fast';
+
+// Only explicit selections count. Model names, capability lists and feature flags
+// do not prove that a speed tier is active.
+export function speedLabel(value: unknown): SpeedLabel | null {
+  if (typeof value !== 'string') return null;
+  const tier = normalizeToken(value);
+  if (tier === 'ultra fast' || tier === 'ultrafast') return 'Ultra Fast';
+  return tier === 'fast' ? 'Fast' : null;
+}
+
+export function selectionSpeed(options: unknown): SpeedLabel | null {
+  if (!options || typeof options !== 'object') return null;
+  let fast = false;
+  const entries = Array.isArray(options) ? options : Object.entries(options).map(([id, value]) => ({ id, value }));
+  for (const entry of entries) {
+    if (typeof entry?.id !== 'string') continue;
+    const key = entry.id.toLowerCase().replace(/[_-]/g, '');
+    const value = entry.value;
+    if (value === true || value === 'true') {
+      if (key === 'ultrafastmode' || key === 'ultrafast') return 'Ultra Fast';
+      if (key === 'fastmode') fast = true;
+      continue;
+    }
+    if (!['servicetier', 'speedtier', 'speed', 'fastmode', 'variant'].includes(key) || typeof value !== 'string') continue;
+    const speed = speedLabel(value);
+    if (speed === 'Ultra Fast') return speed;
+    if (speed || (key === 'servicetier' && normalizeToken(value) === 'priority')) fast = true;
+  }
+  return fast ? 'Fast' : null;
+}
+
+// Only the highest reasoning tiers appear in Discord (Persistent, XHigh, Max, Ultra,
 // Ultracode). When Ultracode is paired with XHigh or Max, both show together
 // ("XHigh · Ultracode" / "Max · Ultracode"); when paired with a lower tier
 // (e.g. "High · Ultracode"), only "Ultracode" is shown. Lower or default
@@ -71,7 +105,7 @@ export function displayEffortLabel(effort: unknown): VisibleEffortLabel | null {
   }
 
   const single = classifySingleEffort(normalizeToken(trimmed));
-  if (single === 'XHigh' || single === 'Max' || single === 'Ultra' || single === 'Ultracode') {
+  if (single === 'Persistent' || single === 'XHigh' || single === 'Max' || single === 'Ultra' || single === 'Ultracode') {
     return single;
   }
   if (single === 'hidden') {
@@ -118,6 +152,7 @@ export function displayEffortLabel(effort: unknown): VisibleEffortLabel | null {
     if (kind === null) {
       return null;
     }
+    if (kind === 'Persistent') return 'Persistent';
     if (kind === 'Ultracode') {
       hasUltracode = true;
     } else if (kind === 'Ultra') {
@@ -147,6 +182,7 @@ export function mergeEffortWithUltracode(
     return cleaned;
   }
   const visible = cleaned ? displayEffortLabel(cleaned) : null;
+  if (visible === 'Persistent') return visible;
   if (visible === 'XHigh' || visible === 'XHigh · Ultracode') {
     return 'XHigh · Ultracode';
   }

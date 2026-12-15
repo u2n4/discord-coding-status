@@ -278,7 +278,7 @@ export function readClaudeTranscriptMetadata(
   }
 }
 
-let cachedClaudeSettingsEffort: { filePath: string; mtimeMs: number; effort: string | null } | null = null;
+let cachedClaudeSettingsEffort: { filePath: string; mtimeMs: number; effort: string | null; fast: boolean } | null = null;
 
 interface CachedLiveTranscript {
   mtimeMs: number;
@@ -364,17 +364,22 @@ export function getClaudeSettingsFilePath(): string {
 }
 
 export function readClaudeSettingsEffort(settingsFile: string = getClaudeSettingsFilePath()): string | null {
+  return readClaudeDisplaySettings(settingsFile)?.effort ?? null;
+}
+
+export function readClaudeDisplaySettings(settingsFile: string = getClaudeSettingsFilePath()) {
   try {
     const stat = fs.statSync(settingsFile);
     if (cachedClaudeSettingsEffort
       && cachedClaudeSettingsEffort.filePath === settingsFile
       && cachedClaudeSettingsEffort.mtimeMs === stat.mtimeMs) {
-      return cachedClaudeSettingsEffort.effort;
+      return cachedClaudeSettingsEffort;
     }
     const parsed = asRecord(JSON.parse(fs.readFileSync(settingsFile, 'utf8')));
     const effort = directEffortFromRecord(parsed);
-    cachedClaudeSettingsEffort = { filePath: settingsFile, mtimeMs: stat.mtimeMs, effort };
-    return effort;
+    cachedClaudeSettingsEffort = { filePath: settingsFile, mtimeMs: stat.mtimeMs, effort,
+      fast: parsed?.fastMode === true && parsed?.fastModePerSession !== true };
+    return cachedClaudeSettingsEffort;
   } catch (_) {
     return null;
   }

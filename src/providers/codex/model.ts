@@ -1,5 +1,6 @@
 'use strict';
 
+import { selectionSpeed, type SpeedLabel } from '../../core/presence/effort';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -7,6 +8,7 @@ import * as path from 'node:path';
 export interface CodexConfiguredModel {
   model: string;
   effort?: string | null;
+  speed?: SpeedLabel | null;
   mtimeMs: number;
   effortChangedAtMs?: number;
   filePath: string;
@@ -19,6 +21,7 @@ export interface CodexConfiguredModel {
 export interface CodexParsedSelection {
   model: string | null;
   effort: string | null;
+  speed?: SpeedLabel | null;
 }
 
 export function getCodexHomeDirectory(): string {
@@ -44,6 +47,7 @@ export function getCodexGlobalStateSqliteFilePath(): string {
 export function parseCodexConfigToml(content: string): CodexParsedSelection {
   let model: string | null = null;
   let effort: string | null = null;
+  let serviceTier: string | undefined;
   const lines = content.split(/\r?\n/);
   for (const rawLine of lines) {
     const line = rawLine.trim();
@@ -54,6 +58,8 @@ export function parseCodexConfigToml(content: string): CodexParsedSelection {
       // Top-level keys in TOML appear before the first table header.
       break;
     }
+    const tier = line.match(/^service_tier\s*=\s*["']([^"']+)["']/);
+    if (tier) serviceTier = tier[1];
     if (model === null) {
       const modelMatch = line.match(/^model\s*=\s*(?:"([^"]+)"|'([^']+)')/);
       if (modelMatch) {
@@ -73,7 +79,7 @@ export function parseCodexConfigToml(content: string): CodexParsedSelection {
       }
     }
   }
-  return { model, effort };
+  return { model, effort, ...(serviceTier !== undefined ? { speed: selectionSpeed({ serviceTier }) } : {}) };
 }
 
 export function parseCodexConfigTomlModel(content: string): string | null {
@@ -99,7 +105,8 @@ function readRecentConfigEntry(container: unknown): CodexParsedSelection | null 
     : (typeof record.reasoning_effort === 'string' && record.reasoning_effort.trim()
       ? record.reasoning_effort.trim()
       : (typeof record.effort === 'string' && record.effort.trim() ? record.effort.trim() : null));
-  return model ? { model, effort } : null;
+  const speed = selectionSpeed(record);
+  return model ? { model, effort, ...(speed ? { speed } : {}) } : null;
 }
 
 export function parseCodexGlobalState(content: string): CodexParsedSelection {
@@ -168,6 +175,7 @@ interface CachedCodexModelEntry {
   statMtimeMs: number;
   model: string | null;
   effort: string | null;
+  speed?: SpeedLabel | null;
   modelChangedAtMs: number;
   effortChangedAtMs: number;
   observedChangeAtMs: number;
@@ -195,6 +203,7 @@ function readCachedCodexModelFile(
         ? {
           model: prev.model,
           effort: prev.effort,
+          ...(prev.speed !== undefined ? { speed: prev.speed } : {}),
           mtimeMs: prev.modelChangedAtMs,
           effortChangedAtMs: prev.effortChangedAtMs,
           filePath,
@@ -203,7 +212,7 @@ function readCachedCodexModelFile(
         }
         : null;
     }
-    const { model, effort } = parser(fs.readFileSync(filePath, 'utf8'));
+    const { model, effort, speed } = parser(fs.readFileSync(filePath, 'utf8'));
     const modelChangedAtMs =
       prev && prev.model === model ? prev.modelChangedAtMs : stat.mtimeMs;
     const effortChangedAtMs =
@@ -220,6 +229,7 @@ function readCachedCodexModelFile(
       statMtimeMs: stat.mtimeMs,
       model,
       effort,
+      ...(speed !== undefined ? { speed } : {}),
       modelChangedAtMs,
       effortChangedAtMs,
       observedChangeAtMs,
@@ -229,6 +239,7 @@ function readCachedCodexModelFile(
       ? {
         model,
         effort,
+        ...(speed !== undefined ? { speed } : {}),
         mtimeMs: modelChangedAtMs,
         effortChangedAtMs,
         filePath,
@@ -310,6 +321,7 @@ export function parseCodexCommandLine(commandLine: string | null | undefined): C
   const unquote = (token: string | undefined) => (token || '').replace(/^(["'])(.*)\1$/, '$2').trim();
   let model: string | null = null;
   let effort: string | null = null;
+  let serviceTier: string | undefined;
   for (let index = 1; index < tokens.length; index += 1) {
     const token = unquote(tokens[index]);
     let modelValue: string | null = null;
@@ -329,12 +341,16 @@ export function parseCodexCommandLine(commandLine: string | null | undefined): C
     } else if (token === '-c' || token === '--config') {
       const next = unquote(tokens[index + 1]);
       index += 1;
+      const tier = next.match(/^service_tier\s*=\s*(.+)$/);
+      if (tier) serviceTier = unquote(tier[1]);
       const modelOverride = next.match(/^model\s*=\s*(.+)$/);
       const effortOverride = next.match(/^model_reasoning_effort\s*=\s*(.+)$/);
       modelValue = modelOverride ? unquote(modelOverride[1]) : null;
       effortValue = effortOverride ? unquote(effortOverride[1]) : null;
     } else if (token.startsWith('--config=')) {
       const rest = token.slice('--config='.length);
+      const tier = rest.match(/^service_tier\s*=\s*(.+)$/);
+      if (tier) serviceTier = unquote(tier[1]);
       const modelOverride = rest.match(/^model\s*=\s*(.+)$/);
       const effortOverride = rest.match(/^model_reasoning_effort\s*=\s*(.+)$/);
       modelValue = modelOverride ? unquote(modelOverride[1]) : null;
@@ -348,7 +364,7 @@ export function parseCodexCommandLine(commandLine: string | null | undefined): C
       effort = effortValue;
     }
   }
-  return { model, effort };
+  return { model, effort, ...(serviceTier !== undefined ? { speed: selectionSpeed({ serviceTier }) } : {}) };
 }
 
 export function parseCodexCommandLineModel(commandLine: string | null | undefined): string | null {
@@ -374,6 +390,7 @@ interface CachedCodexSqliteEntry {
   signature: string;
   model: string | null;
   effort: string | null;
+  speed?: SpeedLabel | null;
   modelChangedAtMs: number;
   effortChangedAtMs: number;
   observedChangeAtMs: number;
@@ -429,6 +446,7 @@ export function readCodexGlobalStateSqlite(
       ? {
         model: prev.model,
         effort: prev.effort,
+        ...(prev.speed !== undefined ? { speed: prev.speed } : {}),
         mtimeMs: prev.modelChangedAtMs,
         effortChangedAtMs: prev.effortChangedAtMs,
         filePath,
@@ -482,6 +500,7 @@ export function readCodexGlobalStateSqlite(
 
   const model = selection?.model || null;
   const effort = selection?.effort || null;
+  const speed = selection?.speed;
   const modelChangedAtMs = prev && prev.model === model ? prev.modelChangedAtMs : stamp.mtimeMs;
   const effortChangedAtMs = prev && prev.effort === effort ? prev.effortChangedAtMs : stamp.mtimeMs;
   const observedChangeAtMs = prev
@@ -495,6 +514,7 @@ export function readCodexGlobalStateSqlite(
     signature: stamp.signature,
     model,
     effort,
+    ...(speed !== undefined ? { speed } : {}),
     modelChangedAtMs,
     effortChangedAtMs,
     observedChangeAtMs,
@@ -505,6 +525,7 @@ export function readCodexGlobalStateSqlite(
     ? {
       model,
       effort,
+      ...(speed !== undefined ? { speed } : {}),
       mtimeMs: modelChangedAtMs,
       effortChangedAtMs,
       filePath,
@@ -537,6 +558,9 @@ export function readCodexDesktopModel(): CodexConfiguredModel | null {
       );
       if (sqliteModelNewer || sqliteEffortNewer) {
         return sqliteState;
+      }
+      if (configured.speed === undefined && sqliteState?.model === configured.model && sqliteState.speed) {
+        return { ...configured, speed: sqliteState.speed };
       }
       return configured;
     }
