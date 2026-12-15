@@ -1190,3 +1190,31 @@ test('replacing a draft log at the same size invalidates its cached pick', { ski
   }
   resetDrafts();
 });
+
+test('a running Astra reply outranks an unsent Fable Fast composer without leaking its tags', { skip: !hasSqlite }, () => {
+  resetDrafts();
+  const { file, db } = useDatabase('active-selection');
+  addThread(db, { id: 'thread-a', instanceId: 'claudeAgent', model: 'claude-fable-5-2',
+    lastVisitedAt: '2026-06-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z' });
+  db.exec('CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, ordinal INTEGER, provider TEXT, provider_instance_id TEXT, status TEXT, payload_json TEXT)');
+  db.prepare("INSERT INTO orchestration_v2_projection_runs VALUES ('thread-a', 1, 'codex', 'codex', 'running', ?)").run(
+    JSON.stringify({ modelSelection: { model: 'gpt-6.3-astra', instanceId: 'codex' } }));
+  db.close();
+  writeDrafts(draftState({}));
+  assert.equal(readT3Presence().model, 'gpt-6.3-astra');
+  const pick = { activeProvider: 'claudeAgent', modelSelectionByProvider: {
+    claudeAgent: { model: 'claude-fable-5-2', options: { fastMode: true, effort: 'max', ultracode: true } }
+  } };
+  for (const key of ['new', 'env:thread-a']) {
+    writeDrafts(draftState({ drafts: { [key]: pick }, newThreads: key === 'new' ? { new: { threadId: 'new' } } : {} }));
+    const result = readT3Presence();
+    assert.equal(result.model, 'gpt-6.3-astra');
+    assert.equal(result.speed, undefined);
+    assert.equal(result.effort, undefined);
+  }
+  const writer = new (require('node:sqlite').DatabaseSync)(file);
+  writer.exec("UPDATE orchestration_v2_projection_runs SET status='completed'");
+  writer.close();
+  assert.equal(readT3Presence().model, 'claude-fable-5-2');
+  assert.equal(readT3Presence().speed, 'Fast');
+});

@@ -229,7 +229,7 @@ test('native Claude hooks publish the app model label immediately and never quot
   );
   assert.equal(modelActivity.clientId, '1521213655092428923');
   assert.equal(modelActivity.activity.state, undefined);
-  assert.equal(modelActivity.activity.startTimestamp, undefined);
+  assert.ok(Number.isFinite(Date.parse(modelActivity.activity.startTimestamp)));
 
   const stateText = fs.readFileSync(stateFile, 'utf8');
   const state = JSON.parse(stateText);

@@ -532,3 +532,24 @@ test('grok ignores cache/config guesses but keeps an explicit bound hook model',
   state = JSON.parse((await runCli(['state'], env)).stdout);
   assert.equal(state.sessions['grok-input'].model, 'grok-input-model', 'explicit hook input model remains');
 });
+
+test('Claude Desktop combines the selected speed with effort and clears speed on a new observation', () => {
+  const tool = { family: 'claude', key: 'claude', details: '', state: '' };
+  for (const speed of ['Fast', 'Ultra Fast', undefined]) {
+    setVerifiedClaudeDesktopModel(4242, 'Fable 5.2', 'XHigh+Ultracode', 1000, speed);
+    const cached = getVerifiedClaudeDesktopModel();
+    for (const kind of ['model', 'retained']) {
+      const [shown] = applyClaudeDesktopDisplayOverride([{ ...tool, providerId: 'claudeApp' }], { ...cached, kind });
+      assert.equal(shown.details, 'Model: Fable 5.2 (XHigh · Ultracode' + (speed ? ' · ' + speed : '') + ')');
+    }
+  }
+  clearVerifiedClaudeDesktopModel();
+});
+
+test('Claude sampler isolates speed from effort and the model name', { skip: process.platform !== 'win32' }, () => {
+  const { CLAUDE_DESKTOP_SPEED_PICKER } = require('../dist/adapters/system/claude-desktop-model-watch');
+  const labels = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    CLAUDE_DESKTOP_SPEED_PICKER + "; foreach ($tail in @('Fast Extra Ultracode','Max Ultra Fast','Faster','Extra')) { '['+(Get-WatchSpeed $tail $null $null)+']' }"
+  ], { encoding: 'utf8' }).trim().split(/\r?\n/);
+  assert.deepEqual(labels, ['[Fast]', '[Ultra Fast]', '[]', '[]']);
+});

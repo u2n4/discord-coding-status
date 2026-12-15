@@ -19,7 +19,9 @@ N agents · <other models>          <- T3 Code only, Discord state, and only whe
                                       Discord shows it to others only
 ```
 
-Never sent: `startTimestamp`, activity, status, project, branch, package,
+Each RPC app sends its own `startTimestamp`. Preserve it across display changes and absences under five minutes. Never use hook timestamps.
+
+Never sent: activity, status, project, branch, package,
 quota, context, lower efforts (`none`/`minimal`/`low`/`medium`/`high`/`ultrathink`),
 emoji, session counts. The T3 agent line above is the only count, and it stays
 hidden below 3. Show XHigh, Max, Ultra, Persistent and Ultracode with explicit

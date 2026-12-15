@@ -335,6 +335,10 @@ const STATUS_LIST = WORKING_STATUSES.map((status) => `'${status}'`).join(',');
 // `orchestration_v2_projection_nodes` (~50ms on large databases).
 const RUNS_AGENTS_FULL_SQL = `
   SELECT
+    CASE WHEN r.status = 'running' AND json_valid(r.payload_json) THEN
+      CASE WHEN json_type(r.payload_json, '$.modelSelection') = 'object'
+           THEN json_extract(r.payload_json, '$.modelSelection') END
+    END AS running_selection,
     r.thread_id AS thread_id,
     COALESCE(
       CASE WHEN json_valid(r.payload_json) AND typeof(json_extract(r.payload_json, '$.modelSelection.model')) = 'text'
@@ -502,6 +506,7 @@ const SUBAGENT_SQL = `
 `;
 
 interface T3DatabaseSnapshot extends T3PresenceSnapshot {
+  runningSelection?: T3Selection;
   sequence: number | null;
   visited: boolean;
   threadId: string | null;
@@ -529,6 +534,7 @@ function tryCountQuery(db: { prepare: (sql: string) => { get: () => any } }, sql
 }
 
 interface RawThreadAgent {
+  runningSelection?: T3Selection;
   threadId: string | null;
   model: string | null;
   instanceId: string | null;
@@ -541,6 +547,7 @@ function tryAgentsQuery(
 ): RawThreadAgent[] | null {
   try {
     const rows = db.prepare(sql).all() as Array<{
+      running_selection?: unknown;
       thread_id?: unknown;
       model?: unknown;
       instance_id?: unknown;
@@ -556,10 +563,14 @@ function tryAgentsQuery(
         }
         seenThreads.add(threadId);
       }
+      const instanceId = asText(row?.instance_id);
+      const runningSelection = instanceId && typeof row.running_selection === 'string'
+        ? selectionFrom(JSON.parse(row.running_selection), instanceId) : null;
       agents.push({
+        ...(runningSelection ? { runningSelection } : {}),
         threadId,
         model: asModelId(row?.model),
-        instanceId: asText(row?.instance_id)
+        instanceId
       });
     }
     return agents;
@@ -680,6 +691,7 @@ function readSnapshot(db: Reader, previous: T3DatabaseSnapshot | null): T3Databa
     instanceId,
     workingAgents: workingAgentModels.length,
     ...(workingAgentModels.length > 0 ? { workingAgentModels } : {}),
+    runningSelection: runAgents?.find(agent => agent.threadId === focusedThreadId)?.runningSelection,
     threadId: focusedThreadId,
     sequence,
     visited: Boolean(seenRow?.visited),
@@ -1183,6 +1195,16 @@ export function readT3Presence(): T3PresenceSnapshot | null {
       selection = pending.selection;
       source = 'pending';
     }
+  }
+
+  // A new composer can update sticky defaults without a visit. While the
+  // last visited thread is replying, prefer its actual run over that draft.
+  // A different existing thread still has its own focus evidence.
+  if (database?.runningSelection && (source === 'db' || source === 'pending' || focused?.newThreadId ||
+    (database.threadId && drafts.entries && focused === draftForThread(drafts.entries, database.threadId)))) {
+    if (focused?.newThreadId) draftFocus = null;
+    selection = database.runningSelection;
+    source = 'running';
   }
 
   if (!database && !selection) {

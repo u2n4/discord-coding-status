@@ -2,7 +2,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { CLAUDE_DESKTOP_MODEL_LABEL_MAX_LENGTH } from '../../core/detection/claude-desktop-model';
-import { displayEffortLabel } from '../../core/presence/effort';
+import { displayEffortLabel, speedLabel, type SpeedLabel } from '../../core/presence/effort';
 import type { ActiveTool } from '../../core/tools/types';
 
 // Persistent Claude Desktop selected-model sampler (Windows only).
@@ -74,6 +74,21 @@ function clampSampleMs(sampleMs: number): number {
 // PowerShell. TS template literals carry the PowerShell: `$watch*` names are
 // PowerShell variables (preserved); `${...}` spots are TS-interpolated
 // numbers only. The script itself contains no hardcoded PID/HWND/version.
+// Some builds expose speed as a separate text child only.
+export const CLAUDE_DESKTOP_SPEED_PICKER = String.raw`function Get-WatchSpeed($tail,$button,$condition) {
+  if ($tail -match '(?:^|[ ,\u00b7])Ultra[ -]?Fast(?:$|[ ,\u00b7])') { return 'Ultra Fast' }
+  if ($tail -match '(?:^|[ ,\u00b7])Fast(?:$|[ ,\u00b7])') { return 'Fast' }
+  if ($null -ne $button) {
+    $children=$button.FindAll([System.Windows.Automation.TreeScope]::Children,$condition)
+    for ($i=1; $i -lt $children.Count; $i++) {
+      $name=$children[$i].Current.Name
+      if ($name -match '^Ultra[ -]?Fast$') { return 'Ultra Fast' }
+      if ($name -eq 'Fast') { return 'Fast' }
+    }
+  }
+  return ''
+}`;
+
 export function buildClaudeDesktopModelSamplerScript(
   expectedPid: number,
   parentPid: number,
@@ -101,6 +116,7 @@ export function buildClaudeDesktopModelSamplerScript(
     `$ErrorActionPreference='Stop'`,
     `try { Add-Type -AssemblyName UIAutomationClient } catch { Write-Error ("claude desktop model uia load failed: " + $_.Exception.Message); exit 2 }`,
     `try { Add-Type -Namespace Win32 -Name ClaudeDesktopModelSampler -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hWnd, out uint lpdwProcessId);' | Out-Null } catch { Write-Error ("claude desktop model type-load failed: " + $_.Exception.Message); exit 2 }`,
+    CLAUDE_DESKTOP_SPEED_PICKER,
     `$watchParent=${safeParent}`,
     `if ($watchParent -le 0) { Write-Error ("claude desktop model invalid parent"); exit 2 }`,
     `$watchExpected=${safeExpected}`,
@@ -133,7 +149,7 @@ export function buildClaudeDesktopModelSamplerScript(
     ` $watchNowFocus=$null; $watchNowId=''`,
     ` if ($watchSplit -or $watchFound -eq $null) { try { $watchNowFocus=[System.Windows.Automation.AutomationElement]::FocusedElement; if ($watchNowFocus -ne $null -and $watchNowFocus.Current.ProcessId -eq $watchExpected) { $watchNowId=[string]::Join('.',$watchNowFocus.GetRuntimeId()) } else { $watchNowFocus=$null } } catch { $watchNowFocus=$null; $watchNowId='' } }`,
     ` if ($watchFound -eq $null -or ($watchTicks % ${BUTTON_RESCAN_EVERY_TICKS}) -eq 0 -or ($watchSplit -and $watchNowId -ne $watchFocusId)) { $watchCond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button); $watchButtons=$watchRoot.FindAll([System.Windows.Automation.TreeScope]::Descendants, $watchCond); $watchMatches=New-Object System.Collections.ArrayList; foreach ($watchB in $watchButtons) { try { $watchN=$watchB.Current.Name } catch { continue }; if ($watchN -ne $null -and $watchN.Trim().StartsWith('Model:')) { [void]$watchMatches.Add($watchB) } }; $watchSplit=$watchMatches.Count -gt 1; $watchFocusId=$watchNowId; if ($watchMatches.Count -eq 1) { $watchFound=$watchMatches[0]; $watchButton=$watchFound } elseif ($watchMatches.Count -eq 0) { $watchFound=$null; $watchButton=$null } elseif ($watchNowFocus -ne $null) { $watchPane=-1; try { $watchChains=New-Object System.Collections.ArrayList; foreach ($watchB in $watchMatches) { [void]$watchChains.Add((Get-WatchChain $watchB)) }; $watchPane=Select-WatchPane (Get-WatchChain $watchNowFocus) $watchChains } catch { $watchPane=-1 }; if ($watchPane -ge 0) { $watchFound=$watchMatches[$watchPane]; $watchButton=$watchFound } } }`,
-    ` if ($watchFound -ne $null) { try { $watchChildCond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text); $watchChild=$watchFound.FindFirst([System.Windows.Automation.TreeScope]::Children, $watchChildCond); if ($watchChild -ne $null) { $watchLabel=$watchChild.Current.Name; if ($watchLabel -ne $null) { $watchLabel=$watchLabel.Trim(); if ($watchLabel -ne '' -and $watchLabel.Length -le ${CLAUDE_DESKTOP_MODEL_LABEL_MAX_LENGTH}) { $watchEffort=''; try { $watchFull=$watchFound.Current.Name; if ($watchFull -ne $null) { $watchBody=$watchFull.Trim().Substring(6).Trim(); if ($watchBody.StartsWith($watchLabel,[System.StringComparison]::OrdinalIgnoreCase)) { $watchTail=$watchBody.Substring($watchLabel.Length).Trim(); $watchUltra=$watchTail -match '(?i)(?:^|[^A-Za-z0-9])(?:Ultracode|Ultra\\s+Code)(?:$|[^A-Za-z0-9])'; $watchBase=if ($watchTail -match '(?i)(?:^|[^A-Za-z0-9])(?:Extra(?:\\s+High)?|XHigh|X-High)(?:$|[^A-Za-z0-9])') { 'XHigh' } elseif ($watchTail -match '(?i)(?:^|[^A-Za-z0-9])Max(?:\\s+Effort)?(?:$|[^A-Za-z0-9])') { 'Max' } else { '' }; $watchEffort=if ($watchUltra -and $watchBase -ne '') { $watchBase+'+Ultracode' } elseif ($watchUltra) { 'Ultracode' } else { $watchBase } } } } catch {}; $watchState=if ($watchEffort -ne '') { 'MODEL|'+$watchLabel+'|'+$watchEffort } else { 'MODEL|'+$watchLabel } } } } } catch { $watchState='UNAVAILABLE' } }`,
+    ` if ($watchFound -ne $null) { try { $watchChildCond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text); $watchChild=$watchFound.FindFirst([System.Windows.Automation.TreeScope]::Children, $watchChildCond); if ($watchChild -ne $null) { $watchLabel=$watchChild.Current.Name; if ($watchLabel -ne $null) { $watchLabel=$watchLabel.Trim(); if ($watchLabel -ne '' -and $watchLabel.Length -le ${CLAUDE_DESKTOP_MODEL_LABEL_MAX_LENGTH}) { $watchEffort=''; $watchSpeed=''; try { $watchFull=$watchFound.Current.Name; if ($watchFull -ne $null) { $watchBody=$watchFull.Trim().Substring(6).Trim(); if ($watchBody.StartsWith($watchLabel,[System.StringComparison]::OrdinalIgnoreCase)) { $watchTail=$watchBody.Substring($watchLabel.Length).Trim(); $watchUltra=$watchTail -match '(?i)(?:^|[^A-Za-z0-9])(?:Ultracode|Ultra\\s+Code)(?:$|[^A-Za-z0-9])'; $watchBase=if ($watchTail -match '(?i)(?:^|[^A-Za-z0-9])(?:Extra(?:\\s+High)?|XHigh|X-High)(?:$|[^A-Za-z0-9])') { 'XHigh' } elseif ($watchTail -match '(?i)(?:^|[^A-Za-z0-9])Max(?:\\s+Effort)?(?:$|[^A-Za-z0-9])') { 'Max' } else { '' }; $watchEffort=if ($watchUltra -and $watchBase -ne '') { $watchBase+'+Ultracode' } elseif ($watchUltra) { 'Ultracode' } else { $watchBase }; $watchSpeed=Get-WatchSpeed $watchTail $watchFound $watchChildCond } } } catch {}; $watchState=if ($watchSpeed -ne '') { 'MODEL|'+$watchLabel+'|'+$watchEffort+'|'+$watchSpeed } elseif ($watchEffort -ne '') { 'MODEL|'+$watchLabel+'|'+$watchEffort } else { 'MODEL|'+$watchLabel } } } } } catch { $watchState='UNAVAILABLE' } }`,
     ` }; $watchFail=0 } catch { $watchFail++; if ($watchFail -ge ${MAX_CONSECUTIVE_FAILURES}) { Write-Error ("claude desktop model uia failed: " + $_.Exception.Message); exit 3 } }`,
     ` }`,
     ` if ($watchState -ne $watchLast) { $watchLast=$watchState; Write-Output $watchState }`,
@@ -143,7 +159,7 @@ export function buildClaudeDesktopModelSamplerScript(
 }
 
 export type ClaudeDesktopModelEvent =
-  | { kind: 'model'; model: string; effort?: string | null }
+  | { kind: 'model'; model: string; effort?: string | null; speed?: SpeedLabel }
   | { kind: 'unbound' }
   | { kind: 'unavailable' };
 
@@ -238,14 +254,15 @@ function handleStdoutChunk(chunk: string): void {
       const payload = text.slice('MODEL|'.length);
       const separator = payload.indexOf('|');
       const label = (separator === -1 ? payload : payload.slice(0, separator)).trim();
-      const rawEffort = separator === -1 ? null : payload.slice(separator + 1).trim();
+      const [rawEffort, rawSpeed] = separator === -1 ? [] : payload.slice(separator + 1).split('|');
+      const speed = speedLabel(rawSpeed);
       const effort = rawEffort ? displayEffortLabel(rawEffort) : null;
       if (!label || label.length > CLAUDE_DESKTOP_MODEL_LABEL_MAX_LENGTH) {
         emitEvent({ kind: 'unavailable' }, 'UNAVAILABLE');
         continue;
       }
-      const key = effort ? `MODEL|${label}|${effort}` : `MODEL|${label}`;
-      emitEvent({ kind: 'model', model: label, ...(effort ? { effort } : {}) }, key);
+      const key = `MODEL|${label}|${effort ?? ''}|${speed ?? ''}`;
+      emitEvent({ kind: 'model', model: label, ...(effort ? { effort } : {}), ...(speed ? { speed } : {}) }, key);
       continue;
     }
 
@@ -524,6 +541,7 @@ export interface VerifiedClaudeDesktopModel {
   pid: number;
   model: string;
   effort?: string | null;
+  speed?: SpeedLabel;
   updatedAt: number;
   /** Last time the Desktop window was seen focused (or the model re-read). */
   observedAt: number;
@@ -546,7 +564,8 @@ export function setVerifiedClaudeDesktopModel(
   pid: number,
   model: string,
   nowOrEffort: number | string | null = Date.now(),
-  maybeNow?: number
+  maybeNow?: number,
+  speed?: SpeedLabel
 ): void {
   if (!Number.isFinite(pid) || Math.floor(pid) <= 0) {
     return;
@@ -564,6 +583,7 @@ export function setVerifiedClaudeDesktopModel(
     pid: Math.floor(pid),
     model: label,
     ...(effort ? { effort } : {}),
+    ...(speed ? { speed } : {}),
     updatedAt: now,
     observedAt: now
   };
@@ -606,9 +626,9 @@ export function resetClaudeDesktopModelCacheForTests(): void {
  *   model (never relabelled).
  */
 export type ClaudeDesktopDisplayOverride =
-  | { kind: 'model'; model: string; effort?: string | null }
+  | { kind: 'model'; model: string; effort?: string | null; speed?: SpeedLabel }
   | { kind: 'app-only' }
-  | { kind: 'retained'; model: string; effort?: string | null; observedAt: number }
+  | { kind: 'retained'; model: string; effort?: string | null; speed?: SpeedLabel; observedAt: number }
   | null;
 
 export const CLAUDE_DESKTOP_PROVIDER_ID = 'claudeApp';
@@ -665,7 +685,8 @@ export function applyClaudeDesktopDisplayOverride(
       return { ...desktop, details: '', state: '', model: null };
     }
     const visibleEffort = displayEffortLabel(override.effort);
-    const suffix = visibleEffort && !label.endsWith(` (${visibleEffort})`) ? ` (${visibleEffort})` : '';
+    const tags = [visibleEffort, speedLabel(override.speed)].filter(Boolean).join(' · ');
+    const suffix = tags && !label.endsWith(` (${tags})`) ? ` (${tags})` : '';
     return {
       ...desktop,
       details: truncateDesktopDetails(`Model: ${label}${suffix}`),

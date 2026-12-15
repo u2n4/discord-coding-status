@@ -45,7 +45,11 @@ The activity shows the tool and model name. High reasoning tiers (XHigh, Max, Ul
 and Ultracode appear next to the model. When a provider reports Fast or Ultra Fast, the same line
 shows the speed, for example `GPT-6.3 Astra (Persistent · Fast)`. Lower efforts and standard speed stay hidden.
 No prompts, files, project names, branches,
-quotas or timers. T3 Code adds one extra line — `3 agents · <models>` — while 3 or more agents are working
+or quotas. Each Discord app keeps its elapsed time across model, effort and speed changes.
+Return in under five minutes to keep the original start time, including time away.
+Five minutes away or a daemon restart starts a new timer.
+
+T3 Code adds one extra line — `3 agents · <models>` — while 3 or more agents are working
 (falling back to `3 agents` if no model is proven). Fewer than 3, and the line stays off.
 
 It is not a Discord bot. It talks to the Discord Desktop app on your own computer, so there is no

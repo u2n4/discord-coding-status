@@ -248,3 +248,47 @@ test('test cleanup stops daemon writers before deleting their environment', asyn
   assert.equal(removed.length, 2);
   assert.ok(removed.every(r => r.stopped && !fs.existsSync(r.directory)));
 });
+
+test('RPC elapsed time survives edits and quick app switches and resets at exactly five minutes', async (t) => {
+  const { updateActivity, rpcConnections, rpcStateForClientId, clientIdForTool } = require('../dist/presence');
+  const a = { key: 't3App', family: 't3', details: 'Model: Astra', state: '', startedAt: 1 };
+  const b = { key: 'claudeApp', family: 'claude', details: 'Model: Fable', state: '' };
+  const times = [];
+  const base = 1800000000000;
+  let now = base;
+  t.mock.method(Date, 'now', () => now);
+  t.after(() => rpcConnections.clear());
+  for (const app of [a, b]) {
+    const state = rpcStateForClientId(clientIdForTool(app));
+    state.ready = true;
+    state.client = {
+      setActivity: async payload => times.push(payload.startTimestamp.getTime()),
+      clearActivity: async () => {}
+    };
+  }
+  await updateActivity(a);
+  now += 600000;
+  for (const details of ['Model: Fable', 'Model: Fable (Max)', 'Model: Fable (Max · Fast)']) {
+    await updateActivity({ ...a, details });
+  }
+  assert.deepEqual(times, [base, base, base, base]);
+  const bStart = now;
+  await updateActivity(b);
+  now += 290000;
+  await updateActivity(b);
+  assert.equal(times.length, 5);
+  now += 9999;
+  await updateActivity(a);
+  now += 1;
+  await updateActivity(b);
+  assert.deepEqual(times.slice(-3), [bStart, base, bStart]);
+  now += 299999;
+  await updateActivity(b);
+  now += 1;
+  await updateActivity(a);
+  assert.equal(times.at(-1), now);
+  await updateActivity(null);
+  now += 300001;
+  await updateActivity(a);
+  assert.equal(times.at(-1), now);
+});

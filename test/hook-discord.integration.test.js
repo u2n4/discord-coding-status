@@ -76,7 +76,7 @@ test('hook sessions publish only the model line, never activity or status', asyn
   );
   assert.equal(activity.activity.details, 'Model: deepseek-v4-flash');
   assert.equal(activity.activity.state, undefined);
-  assert.equal(activity.activity.startTimestamp, undefined);
+  assert.ok(Number.isFinite(Date.parse(activity.activity.startTimestamp)));
   assert.doesNotMatch(JSON.stringify(activity.activity), /Thinking deeply|high|[🧠⚡✨⏳✋🛂💤⏸️🐛👾]/u);
   assert.equal(daemon.output().stderr, '');
 });
@@ -110,7 +110,7 @@ test('hook changes update and clear Discord Rich Presence without waiting for po
   assert.equal(first.clientId, '1517375602662051900');
   assert.equal(first.activity.details, undefined);
   assert.equal(first.activity.state, undefined);
-  assert.equal(first.activity.startTimestamp, undefined);
+  assert.ok(Number.isFinite(Date.parse(first.activity.startTimestamp)));
 
   await runCli([...commonArgs, '--model', 'gpt-integration'], env);
   await waitFor(
@@ -130,6 +130,7 @@ test('hook changes update and clear Discord Rich Presence without waiting for po
   const setActivities = readRpcEvents(rpcLogFile)
     .filter((event) => event.method === 'setActivity');
   assert.ok(setActivities.length >= 2, 'expected a Discord update for both hook states');
+  assert.ok(setActivities.every(e => e.activity.startTimestamp === first.activity.startTimestamp));
   assert.equal(daemon.output().stderr, '');
 });
 
@@ -220,7 +221,7 @@ test('display toggles cannot enable extra blocks', async (t) => {
 
   assert.equal(event.activity.details, 'Model: gpt-minimal');
   assert.equal(event.activity.state, undefined);
-  assert.equal(event.activity.startTimestamp, undefined);
+  assert.ok(Number.isFinite(Date.parse(event.activity.startTimestamp)));
   assert.doesNotMatch(
     JSON.stringify(event.activity),
     /This activity must be hidden|display-project|display-package|42%|high/i

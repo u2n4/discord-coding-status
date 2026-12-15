@@ -103,6 +103,8 @@ export function createRpcConnectionState(): RpcConnectionState {
     activeToolKey: null,
     lastSentActivitySignature: null,
     lastCleared: true,
+    activityStartedAtMs: null,
+    activityLeftAtMs: null,
     connectionAttempt: 0,
     nextConnectAtMs: 0,
     reconnectDelayMs: RECONNECT_INTERVAL_MS
@@ -740,7 +742,7 @@ export async function enrichToolForPresence(tool: ActiveTool | null): Promise<Ac
   // the tool name ("Playing Codex"), and the published line is the model
   // with verified high effort and speed labels. T3 Code also sends `N agents · <models>` as
   // state when at least three agents are working. No activity, project, branch,
-  // quota, context, package, emoji, or timestamps are ever sent.
+  // quota, context, package, emoji, or hook timestamps are ever sent.
   let model = modelTextForPresence(tool);
   let effort = effortTextForPresence(tool);
   let speed: SpeedLabel | null | undefined;
@@ -947,7 +949,7 @@ export async function enrichToolsForPresence(tools: ActiveTool[]): Promise<Activ
 }
 
 export function buildPresence(tool: ActiveTool): PresencePayload {
-  // No startTimestamp: elapsed-time display is disabled entirely.
+  // The RPC connection supplies elapsed time independently of tool metadata.
   const presence: PresencePayload = {
     instance: false
   };
@@ -999,7 +1001,11 @@ export function getActivitySignature(tool: ActiveTool): string {
   ].join('|');
 }
 
+const ACTIVITY_RESUME_MS = 5 * 60_000;
+
 export async function clearConnectionActivity(clientId: string, state: RpcConnectionState): Promise<void> {
+  // Repeated background passes must never extend the return window.
+  if (state.activityStartedAtMs !== null) state.activityLeftAtMs ??= Date.now();
   state.activeToolKey = null;
   state.lastSentActivitySignature = null;
   cancelReconnect(state);
@@ -1039,7 +1045,15 @@ async function updateActivityForClient(clientId: string, tool: ActiveTool): Prom
     return;
   }
 
-  await state.client.setActivity(buildPresence(tool));
+  // Discord advances the clock itself. Reuse this app's original start
+  // across model changes, reconnects and short switches, including time away.
+  const now = Date.now();
+  const start = state.activityStartedAtMs === null ||
+    (state.activityLeftAtMs !== null && now - state.activityLeftAtMs >= ACTIVITY_RESUME_MS)
+    ? now : state.activityStartedAtMs;
+  await state.client.setActivity({ ...buildPresence(tool), startTimestamp: new Date(start) });
+  state.activityStartedAtMs = start;
+  state.activityLeftAtMs = null;
   state.lastSentActivitySignature = signature;
   state.lastCleared = false;
   log(`Updated ${labelForClientId(clientId)} activity: ${tool.details || '(app name only)'}.`);

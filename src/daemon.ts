@@ -934,7 +934,7 @@ function ensureClaudeDesktopModelTracker(expectedPid: number | null): void {
     (event) => {
       if (event.kind === 'model') {
         try {
-          setVerifiedClaudeDesktopModel(expectedPid, event.model, event.effort ?? null);
+          setVerifiedClaudeDesktopModel(expectedPid, event.model, event.effort ?? null, undefined, event.speed);
         } catch (_) {
           // Cache writes are best effort; the helper re-emits on change.
         }
@@ -1171,7 +1171,7 @@ async function runFastPass(generation: number): Promise<void> {
       const hosted = verified ? null : readDesktopHostedClaudeModel(desktopFgPid, getCachedProcessList());
       if (verified) {
         desktopLabelPending = null;
-        desktopOverride = { kind: 'model', model: verified.model, effort: verified.effort ?? null };
+        desktopOverride = { kind: 'model', model: verified.model, effort: verified.effort ?? null, speed: verified.speed };
       } else if (hosted) {
         desktopLabelPending = null;
         desktopOverride = { kind: 'model', model: hosted };
@@ -1210,6 +1210,7 @@ async function runFastPass(generation: number): Promise<void> {
             kind: 'retained',
             model: retained.model,
             effort: retained.effort ?? null,
+            speed: retained.speed,
             observedAt: retained.observedAt
           };
         } else {
