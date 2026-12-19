@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { ProcessInfo, ToolFamily } from '../../core/tools/types';
 import type { ToolProvider } from '../../core/providers/types';
-import { isMuseProcess } from '../../core/detection/tool-detection';
+import { isMuseProcess, isTerminalHost } from '../../core/detection/tool-detection';
 
 const execFileAsync = promisify(execFile);
 const FOREGROUND_TIMEOUT_MS = 5_000;
@@ -91,6 +91,9 @@ export function familiesForForegroundProcess(
     return [];
   }
 
+  // A game or launcher can own unrelated children, including a stale parent
+  // PID from an earlier terminal. Only terminal/IDE hosts delegate focus.
+  const canHost = isTerminalHost(root);
   const children = childrenByParent(processes);
   const queue: Array<{ process: ProcessInfo; depth: number }> = [{ process: root, depth: 0 }];
   const families = new Set<ToolFamily>();
@@ -106,8 +109,9 @@ export function familiesForForegroundProcess(
       }
     }
 
-    if (!matchedAtNode && depth < MAX_DESCENDANT_DEPTH) {
+    if (canHost && !matchedAtNode && depth < MAX_DESCENDANT_DEPTH) {
       for (const child of children.get(process.pid) || []) {
+        if (child.createdAtMs != null && process.createdAtMs != null && child.createdAtMs < process.createdAtMs) continue;
         queue.push({ process: child, depth: depth + 1 });
       }
     }

@@ -738,6 +738,10 @@ export async function enrichToolForPresence(tool: ActiveTool | null): Promise<Ac
     return null;
   }
 
+  if (tool.family === 'skydive') {
+    return { ...tool, details: '', state: '', model: null, effort: null };
+  }
+
   // Minimal display contract: the Discord application identity already shows
   // the tool name ("Playing Codex"), and the published line is the model
   // with verified high effort and speed labels. T3 Code also sends `N agents · <models>` as
@@ -955,11 +959,11 @@ export function buildPresence(tool: ActiveTool): PresencePayload {
   };
   const largeImageKey = largeImageKeyForTool(tool);
 
-  if (tool.details) {
+  if (tool.family !== 'skydive' && tool.details) {
     presence.details = tool.details;
   }
 
-  if (tool.state) {
+  if (tool.family !== 'skydive' && tool.state) {
     presence.state = tool.state;
   }
 
@@ -967,7 +971,7 @@ export function buildPresence(tool: ActiveTool): PresencePayload {
     presence.largeImageKey = largeImageKey;
   }
 
-  if (SMALL_IMAGE_KEY) {
+  if (tool.family !== 'skydive' && SMALL_IMAGE_KEY) {
     presence.smallImageKey = SMALL_IMAGE_KEY;
   }
 
@@ -1097,6 +1101,10 @@ export function selectNewestTool(
   if (!tools.length) {
     return null;
   }
+
+  // The control overlay stays active while the user works in another window.
+  const overlay = tools.find(tool => tool.providerId === 'skydiveApp' && tool.source === 'process');
+  if (overlay) return overlay;
 
   const ordered = [...tools].sort((left, right) => {
     const sourceDelta = sourceRank(right) - sourceRank(left);

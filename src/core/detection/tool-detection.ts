@@ -236,6 +236,16 @@ export function isGrokProcess(value: ProcessDescriptor | string): boolean {
     );
 }
 
+const TERMINAL_HOST = /^(?:terminal|windowsterminal(?:preview)?|openconsole|conhost|pwsh|powershell(?:_ise)?|cmd|wt|wezterm(?:-gui)?|alacritty|mintty|code(?: - insiders)?|cursor|bash|wsl|conemu(?:64)?|hyper|warp|tabby|rio|ghostty)(?:\.exe)?$/i;
+
+export function isTerminalHost(value: ProcessDescriptor | string): boolean {
+  return TERMINAL_HOST.test(executableBasename(value));
+}
+
+export function isSkydiveProcess(value: ProcessDescriptor | string): boolean {
+  return executableBasename(value) === 'skydive.exe';
+}
+
 const T3_CODE_EXECUTABLE_REGEX = /^(?:t3 code(?: \([a-z0-9._ -]+\))?|t3-?code)(?:\.exe|\.appimage)?$/;
 const T3_CODE_MAC_BUNDLE_REGEX = /\/(?:t3 code(?: \([a-z0-9._ -]+\))?|t3code)\.app\/contents\//;
 

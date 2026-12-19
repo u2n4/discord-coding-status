@@ -2,6 +2,7 @@
 
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { windowsHelperPath } from './windows-helper';
 import { promisify } from 'node:util';
 import type { ProcessInfo } from '../../core/tools/types';
@@ -63,7 +64,11 @@ export function parseWindowsProcessListJson(stdout: string): ProcessInfo[] {
 
       const parsedPpid = extractNumberLike(record?.ParentProcessId);
       const parsedCommandLine = extractString(record?.CommandLine);
-      const parsedExecutablePath = extractString(record?.ExecutablePath);
+      // UIAccess can hide both the path and command line from a normal user.
+      // Only admit Skydive when the Windows snapshot found its visible window.
+      const skydive = extractString(record?.Name)?.toLowerCase() === 'skydive.exe';
+      if (skydive && record?.SkydiveVisible !== true) return null;
+      const parsedExecutablePath = extractString(record?.ExecutablePath) || (skydive ? 'Skydive.exe' : null);
       const parsedLine = [parsedExecutablePath, parsedCommandLine].filter(Boolean).join(' ');
 
       if (!parsedLine) {
@@ -80,17 +85,27 @@ export function parseWindowsProcessListJson(stdout: string): ProcessInfo[] {
         raw: parsedLine,
         executablePath: parsedExecutablePath,
         commandLine: parsedCommandLine,
-        cpuMs: (parsedUserTicks + parsedKernelTicks) / 10_000,
+        // A visible control overlay remains active while the user works elsewhere.
+        cpuMs: skydive ? undefined : (parsedUserTicks + parsedKernelTicks) / 10_000,
         createdAtMs: parseCreationDate(record?.CreationDate)
       };
     })
     .filter((processInfo): processInfo is ProcessInfo => Boolean(processInfo));
 }
 
-const WINDOWS_CENSUS_FILTER = "Name='node.exe' OR Name='bun.exe' OR Name='claude.exe' OR Name='codex.exe' OR Name='ChatGPT.exe' OR Name='grok.exe' OR Name='Antigravity.exe' OR Name='agy.exe' OR Name='Cursor.exe' OR Name='opencode.exe' OR Name='pi.exe' OR Name='pwsh.exe' OR Name='powershell.exe' OR Name='cmd.exe' OR Name='WindowsTerminal.exe' OR Name='conhost.exe' OR Name='OpenConsole.exe' OR Name LIKE 'muse%' OR Name LIKE 'T3 Code (%).exe' OR Name='T3 Code.exe' OR Name='t3code.exe'";
+const WINDOWS_CENSUS_FILTER = "Name='node.exe' OR Name='bun.exe' OR Name='claude.exe' OR Name='codex.exe' OR Name='ChatGPT.exe' OR Name='Skydive.exe' OR Name='grok.exe' OR Name='Antigravity.exe' OR Name='agy.exe' OR Name='Cursor.exe' OR Name='opencode.exe' OR Name='pi.exe' OR Name='pwsh.exe' OR Name='powershell.exe' OR Name='cmd.exe' OR Name='WindowsTerminal.exe' OR Name='conhost.exe' OR Name='OpenConsole.exe' OR Name LIKE 'muse%' OR Name LIKE 'T3 Code (%).exe' OR Name='T3 Code.exe' OR Name='t3code.exe'";
+const skydiveSource = path.join(__dirname, 'skydive-window.cs').replace(/'/g, "''");
+export const WINDOWS_PROCESS_COLUMNS = [
+  'Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,UserModeTime,KernelModeTime,CreationDate,Name,',
+  '@{Name="SkydiveVisible";Expression={if ($_.Name -eq "Skydive.exe") {',
+  `  if (-not ('Win32.SkydiveWindow' -as [type])) { Add-Type -LiteralPath '${skydiveSource}' };`,
+  '  [Win32.SkydiveWindow]::IsOpen($_.ProcessId)',
+  '}}}'
+].join('');
+
 const WINDOWS_CENSUS_QUERY = [
   `@(Get-CimInstance Win32_Process -Filter "${WINDOWS_CENSUS_FILTER}" |`,
-  'Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,UserModeTime,KernelModeTime,CreationDate) |',
+  WINDOWS_PROCESS_COLUMNS + ') |',
   'ConvertTo-Json -Compress'
 ].join(' ');
 

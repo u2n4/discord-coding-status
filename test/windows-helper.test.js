@@ -13,8 +13,8 @@ const windows = { skip: process.platform !== 'win32', timeout: 25000 };
 const source = path.resolve(__dirname, '../dist/adapters/system');
 let root, helper, watch, processes, exe;
 
-test('build ships both C# sources and no machine-specific executable', () => {
-  for (const file of ['foreground-sampler.cs', 'windows-helper.cs']) {
+test('build ships all C# sources and no machine-specific executable', () => {
+  for (const file of ['foreground-sampler.cs', 'skydive-window.cs', 'windows-helper.cs']) {
     assert.equal(fs.readFileSync(path.join(source, file), 'utf8'),
       fs.readFileSync(path.resolve(__dirname, '../src/adapters/system', file), 'utf8'));
   }

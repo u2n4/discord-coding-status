@@ -91,6 +91,7 @@ only; it never guesses.
 | Muse Code | <img src="https://raw.githubusercontent.com/u2n4/discord-coding-status/main/docs/screenshots/muse.png" width="300" alt="Muse Code, Model: Muse Spark 1.3"> | Hook data, else the session the running TUI opened |
 | OpenCode | <img src="https://raw.githubusercontent.com/u2n4/discord-coding-status/main/docs/screenshots/opencode.png" width="300" alt="Open Code, Model: Hy4 preview"> | Your latest pick in `~/.local/state/opencode/model.json` |
 | Pi | tool name only | — |
+| Skydive (Windows) | Skydive icon and name only | Visible Skydive window. Closing it restores the last focused tool if still active. No task content or model is read. |
 | T3 Code | tool name, model, and `N agents` when 3 or more agents are working | The thread open in T3, named from T3's own model list |
 
 The screenshots are real Discord captures (Windows 11, November 2026).
@@ -166,13 +167,13 @@ Hooks are optional. Process detection works independently. To skip or force hook
 
 Discord shows one activity at a time, so when several tools are open:
 
-1. The tool in the window you are looking at wins (Windows). A CLI counts when its terminal is in
-   front, even while it waits for you.
-2. When a tool has both an app and a CLI (Claude, Codex), the app wins unless the CLI's terminal is in
-   front.
-3. A tool reporting through hooks outranks one only seen as a running process.
-4. If you switch to Discord or a non-AI app, the tool you used last is preferred while it is still
-   running.
+1. On Windows, the visible Skydive control bar takes priority while you work in other windows.
+   Close it to return to the last active coding tool on the next process check.
+2. Otherwise, the focused coding tool wins on Windows. Focusing its terminal selects the CLI.
+3. Switching to a game, Discord, or a browser keeps the last focused tool and its desktop or CLI
+   selection while that tool is still running.
+4. Without a remembered selection, the desktop app takes priority over its CLI. Hook reports take
+   priority over process snapshots within the same surface.
 
 ## Check that it works
 
@@ -205,7 +206,8 @@ from). Built-in applications are included for every tool. To use your own, creat
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| `codexClientId`, `claudeClientId`, `antigravityClientId`, `cursorClientId`, `grokClientId`, `museClientId`, `opencodeClientId`, `piClientId`, `t3ClientId` | built in | The Discord application shown for that tool. |
+| `codexClientId`, `claudeClientId`, `antigravityClientId`, `cursorClientId`, `grokClientId`, `museClientId`, `opencodeClientId`, `piClientId`, `t3ClientId`, `skydiveClientId` | built in | The Discord application shown for that tool. |
+| `skydiveImageKey` | Skydive app icon on Discord | Overrides the large image for Skydive. |
 | `t3ImageKey` | T3's public 512px icon URL | Replaces the large image. Leave it unset to use the built-in URL. |
 | `stateFile` | `~/discord-coding-status/states.json` | Where hook sessions are stored. |
 
@@ -222,7 +224,7 @@ If you already use Vencord on Discord Desktop, you can hide games while keeping 
 2. Set **List Mode** to **Whitelist**. Add the following default coding app IDs to **Filter List**, separated by commas. Keep any IDs you already want to show. If you use a custom Discord application, include its client ID too.
 
    ```text
-   1521213655092428923, 1517375602662051900, 1538957549364322404, 1538957711503396986, 1539161996715495445, 1539572948904575087, 1564448755250372688, 1558457305995939962, 1573496986676502709
+   1521213655092428923, 1517375602662051900, 1538957549364322404, 1538957711503396986, 1539161996715495445, 1539572948904575087, 1564448755250372688, 1558457305995939962, 1573496986676502709, 1583658799657521195
    ```
 
 3. Turn on **Ignore Playing**. To hide competitive game activities too, enable **Ignore Competing**. Leave listening, watching and streaming filters off to keep those activities visible.

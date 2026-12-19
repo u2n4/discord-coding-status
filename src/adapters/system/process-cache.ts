@@ -3,8 +3,9 @@
 import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
+import { isTerminalHost } from '../../core/detection/tool-detection';
 import type { ProcessInfo } from '../../core/tools/types';
-import { isProcessAlive, parseWindowsProcessListJson, tryTargetedProcessQuery } from './processes';
+import { isProcessAlive, parseWindowsProcessListJson, tryTargetedProcessQuery, WINDOWS_PROCESS_COLUMNS } from './processes';
 
 // Cached process snapshot for the fast focus/hook/model path.
 //
@@ -24,23 +25,22 @@ const MAX_REFRESH_PROCESSES = 32;
 const MAX_DEDUP_ENTRIES = 128;
 
 const HOST_OR_AI_PROCESS_REGEX =
-  /(?:windowsterminal|openconsole|conhost|pwsh|powershell|cmd\.exe|wt\.exe|wezterm|alacritty|mintty|cursor|code\.exe|claude|codex|chatgpt|grok|antigravity|muse|opencode|pi\.exe|node\.exe|bun\.exe|(?:^|[\\/"])t3 code(?: \([a-z0-9._ -]+\))?\.exe|t3code\.exe)/i;
+  /(?:windowsterminal|openconsole|conhost|pwsh|powershell|cmd\.exe|wt\.exe|wezterm|alacritty|mintty|cursor|code\.exe|claude|codex|chatgpt|skydive|grok|antigravity|muse|opencode|pi\.exe|node\.exe|bun\.exe|(?:^|[\\/"])t3 code(?: \([a-z0-9._ -]+\))?\.exe|t3code\.exe)/i;
 
 // Executable basenames the slow Windows census always enumerates (mirrors the
 // Win32_Process filter in processes.ts). A retained process with one of these
 // names that is missing from a fresh census is dead (or its PID was reused).
 const CENSUS_EXECUTABLE_REGEX =
-  /^(?:(?:node|bun|claude|codex|chatgpt|grok|antigravity|cursor|opencode|pi|pwsh|powershell|cmd|windowsterminal|conhost|openconsole)\.exe|muse.*|t3 code(?: \([a-z0-9._ -]+\))?\.exe|t3code\.exe)$/i;
+  /^(?:(?:node|bun|claude|codex|chatgpt|skydive|grok|antigravity|cursor|opencode|pi|pwsh|powershell|cmd|windowsterminal|conhost|openconsole)\.exe|muse.*|t3 code(?: \([a-z0-9._ -]+\))?\.exe|t3code\.exe)$/i;
 
 function executableBasename(proc: ProcessInfo): string {
-  // Only the CIM ExecutablePath is trusted; without it the process is never
-  // treated as census-enumerated (it then survives only while alive).
+  // The census supplies either the executable path or a verified Skydive basename.
   return proc.executablePath ? path.win32.basename(proc.executablePath) : '';
 }
 
 /** True when the process is a terminal host or AI tool (worth a subtree walk). */
 export function isHostOrAiProcess(proc: ProcessInfo | null | undefined): boolean {
-  return Boolean(proc && HOST_OR_AI_PROCESS_REGEX.test(proc.line));
+  return Boolean(proc && (isTerminalHost(proc) || HOST_OR_AI_PROCESS_REGEX.test(proc.line)));
 }
 
 function isCensusEnumerated(proc: ProcessInfo): boolean {
@@ -186,7 +186,7 @@ async function queryWindowsProcesses(filter: string): Promise<ProcessInfo[]> {
   if (rows) return rows;
   const command = [
     `@(Get-CimInstance Win32_Process -Filter "${filter}" |`,
-    'Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,UserModeTime,KernelModeTime,CreationDate) |',
+    WINDOWS_PROCESS_COLUMNS + ') |',
     'ConvertTo-Json -Compress'
   ].join(' ');
   const { stdout } = await execFileAsync('powershell.exe', [
@@ -222,7 +222,7 @@ async function querySubtree(rootPid: number): Promise<ProcessInfo[]> {
       }
     }
 
-    const canHaveAiDescendants = root.some((proc) => HOST_OR_AI_PROCESS_REGEX.test(proc.line));
+    const canHaveAiDescendants = root.some(isHostOrAiProcess);
     let frontier = canHaveAiDescendants ? root.map((process) => Math.floor(process.pid)) : [];
     for (let depth = 0; depth < MAX_REFRESH_DEPTH && frontier.length > 0; depth += 1) {
       const limited = frontier.slice(0, 8);

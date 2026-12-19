@@ -62,6 +62,7 @@ import {
   DEFAULT_MUSE_CLIENT_ID,
   DEFAULT_ANTIGRAVITY_CLIENT_ID,
   DEFAULT_T3_CLIENT_ID,
+  DEFAULT_SKYDIVE_CLIENT_ID,
   requireToolPresence,
   toolProviders
 } from './providers/registry';
@@ -94,6 +95,7 @@ import {
   MUSE_CLIENT_ID,
   ANTIGRAVITY_CLIENT_ID,
   T3_CLIENT_ID,
+  SKYDIVE_CLIENT_ID,
   DETAIL_LEVEL,
   CODEX_QUOTA_SOURCE,
   CODEX_BIN,
@@ -446,6 +448,12 @@ function compactConfigEntries(entries: Record<string, string>): Record<string, s
     'DISCORD_CODING_STATUS_T3_CLIENT_ID',
     entries.DISCORD_CODING_STATUS_T3_CLIENT_ID || DEFAULT_T3_CLIENT_ID,
     DEFAULT_T3_CLIENT_ID
+  );
+  setConfigIfCustom(
+    next,
+    'DISCORD_CODING_STATUS_SKYDIVE_CLIENT_ID',
+    entries.DISCORD_CODING_STATUS_SKYDIVE_CLIENT_ID || DEFAULT_SKYDIVE_CLIENT_ID,
+    DEFAULT_SKYDIVE_CLIENT_ID
   );
   setConfigIfCustom(
     next,
@@ -846,6 +854,7 @@ export async function runCli(command: string, args: CommandArgs): Promise<void> 
     museClientId: MUSE_CLIENT_ID,
     antigravityClientId: ANTIGRAVITY_CLIENT_ID,
     t3ClientId: T3_CLIENT_ID,
+    skydiveClientId: SKYDIVE_CLIENT_ID,
     configFile: CONFIG_FILE,
     stateFile: STATE_FILE
   })) {

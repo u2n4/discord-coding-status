@@ -12,6 +12,21 @@ import type { ToolFamily } from '../tools/types';
 // alive set, so they can neither be remembered nor blank a configured tool.
 
 let lastFocusedFamily: ToolFamily | null = null;
+type Surface = 'app' | 'cli' | null;
+let lastSurface: Surface = null;
+
+// An overlay temporarily covers the current app. Keep its underlying selection
+// (including terminal vs desktop) for when the overlay closes over a game.
+export function rememberFocusedTool(
+  foreground: ToolFamily | null,
+  surface: Surface,
+  alive: ReadonlySet<ToolFamily>
+): { family: ToolFamily | null; surface: Surface } {
+  const family = rememberLastFocusedFamily(foreground === 'skydive' ? null : foreground, alive);
+  if (!family) lastSurface = null;
+  else if (foreground === family) lastSurface = surface;
+  return { family, surface: lastSurface };
+}
 
 function aliveSet(alive: ReadonlySet<ToolFamily> | readonly ToolFamily[]): ReadonlySet<ToolFamily> {
   return alive instanceof Set ? alive : new Set(alive);
@@ -60,10 +75,11 @@ export function getLastFocusedFamily(): ToolFamily | null {
 
 export function clearLastFocusedFamily(): void {
   lastFocusedFamily = null;
+  lastSurface = null;
 }
 
 export function resetLastFocusedFamilyForTests(): void {
-  lastFocusedFamily = null;
+  clearLastFocusedFamily();
 }
 
 export const FOREGROUND_SETTLE_MS = 250;

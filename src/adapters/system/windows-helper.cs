@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 
 static class WindowsHelper
 {
-    const string Query = "SELECT ProcessId,ParentProcessId,ExecutablePath,CommandLine," +
+    const string Query = "SELECT Name,ProcessId,ParentProcessId,ExecutablePath,CommandLine," +
                          "UserModeTime,KernelModeTime,CreationDate FROM Win32_Process WHERE ";
     static readonly DateTime Epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -51,9 +51,14 @@ static class WindowsHelper
                 using (process)
                 {
                     row.Clear();
+                    bool skydive = String.Equals((string)process["Name"], "Skydive.exe", StringComparison.OrdinalIgnoreCase);
+                    if (skydive && !Win32.SkydiveWindow.IsOpen(Convert.ToUInt32(process["ProcessId"]))) continue;
                     if (!first) row.Append(',');
                     first = false;
-                    row.Append("{\"ProcessId\":").Append(process["ProcessId"])
+                    row.Append('{');
+                    if (skydive)
+                        row.Append("\"Name\":\"Skydive.exe\",\"SkydiveVisible\":true,");
+                    row.Append("\"ProcessId\":").Append(process["ProcessId"])
                        .Append(",\"ParentProcessId\":").Append(process["ParentProcessId"] ?? "null")
                        .Append(",\"UserModeTime\":").Append(process["UserModeTime"] ?? "null")
                        .Append(",\"KernelModeTime\":").Append(process["KernelModeTime"] ?? "null")

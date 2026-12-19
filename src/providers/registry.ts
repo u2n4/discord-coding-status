@@ -10,6 +10,7 @@ import { grokProviders, DEFAULT_GROK_CLIENT_ID } from './grok/provider';
 import { cursorProviders, DEFAULT_CURSOR_CLIENT_ID } from './cursor/provider';
 import { museProviders, DEFAULT_MUSE_CLIENT_ID } from './muse/provider';
 import { antigravityProviders, DEFAULT_ANTIGRAVITY_CLIENT_ID } from './antigravity/provider';
+import { skydiveProvider, DEFAULT_SKYDIVE_CLIENT_ID } from './skydive/provider';
 import { t3Providers, DEFAULT_T3_CLIENT_ID } from './t3/provider';
 
 export {
@@ -21,7 +22,8 @@ export {
   DEFAULT_CURSOR_CLIENT_ID,
   DEFAULT_MUSE_CLIENT_ID,
   DEFAULT_ANTIGRAVITY_CLIENT_ID,
-  DEFAULT_T3_CLIENT_ID
+  DEFAULT_T3_CLIENT_ID,
+  DEFAULT_SKYDIVE_CLIENT_ID
 };
 
 export function validateToolProviders(providers: readonly ToolProvider[]): void {
@@ -75,7 +77,8 @@ const builtInProviders: readonly ToolProvider[] = [
   ...cursorProviders,
   ...museProviders,
   ...antigravityProviders,
-  ...t3Providers
+  ...t3Providers,
+  skydiveProvider
 ];
 validateToolProviders(builtInProviders);
 

@@ -32,7 +32,7 @@ export function installWindowsHelper(runtimeRoot: string): boolean {
     execFileSync(compiler, [
       '/noconfig', '/nologo', '/target:winexe', '/optimize+', '/platform:anycpu',
       '/r:System.dll', '/r:System.Management.dll',
-      '/out:' + temp, 'foreground-sampler.cs', 'windows-helper.cs'
+      '/out:' + temp, 'foreground-sampler.cs', 'skydive-window.cs', 'windows-helper.cs'
     ], { cwd: dir, windowsHide: true, timeout: 15_000, stdio: 'pipe' });
     const hash = digest(temp);
     const target = binaryPath(dir, hash);

@@ -9,7 +9,7 @@ import {
 } from './core/detection/active-tools';
 import {
   ForegroundPidSettler,
-  rememberLastFocusedFamily
+  rememberFocusedTool
 } from './core/selection/last-focused';
 import {
   applyMuseDisplayResolution,
@@ -201,11 +201,12 @@ function validateEnvironment(): void {
 
   for (const [name, value] of ids) {
     if (!value) {
-      // Cursor, Muse and T3 may have no id: an explicit empty override turns the
+      // Cursor, Muse, Skydive and T3 may have no id: an explicit empty override turns the
       // tool off, and that must not stop the daemon; the tool is simply not shown.
       if (name === 'DISCORD_CLIENT_ID'
         || name.endsWith('CURSOR_CLIENT_ID')
         || name.endsWith('MUSE_CLIENT_ID')
+        || name.endsWith('SKYDIVE_CLIENT_ID')
         || name.endsWith('T3_CLIENT_ID')) {
         continue;
       }
@@ -1096,7 +1097,9 @@ async function runFastPass(generation: number): Promise<void> {
     }
   }
 
-  const effectivePreferred = rememberLastFocusedFamily(currentForegroundFamily, aliveFamilies);
+  const { family: effectivePreferred, surface: effectiveSurface } = rememberFocusedTool(
+    currentForegroundFamily, currentForegroundSurface, aliveFamilies
+  );
 
   if (currentForegroundFamily && currentForegroundFamily === effectivePreferred) {
     // Electron renderer processes can restart while the window stays open.
@@ -1224,11 +1227,6 @@ async function runFastPass(generation: number): Promise<void> {
   } else {
     ensureClaudeDesktopModelTracker(null);
   }
-
-  // The remembered family keeps app priority once its window loses focus.
-  const effectiveSurface = currentForegroundFamily && currentForegroundFamily === effectivePreferred
-    ? currentForegroundSurface
-    : null;
 
   // Enrich only the one tool that will actually be displayed (instead of
   // reading disk/SQLite state for every background tool on every fast pass).
