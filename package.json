@@ -68,7 +68,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "typescript": "^5.8.0"
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=20.0.0"
